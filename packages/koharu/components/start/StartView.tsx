@@ -101,7 +101,7 @@ export function StartView() {
         if (!open && busy === null) setProjectToDelete(null)
       }}
     >
-      <main className='min-h-0 flex-1 overflow-hidden bg-[var(--surface-canvas)]'>
+      <main className='koharu-aurora-canvas min-h-0 flex-1 overflow-hidden bg-[var(--surface-canvas)]'>
         <ScrollArea className='size-full'>
           <section
             className='mx-auto flex min-h-full w-full max-w-[960px] flex-col px-6 py-10 sm:px-10 sm:py-14'

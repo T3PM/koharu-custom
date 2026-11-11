@@ -41,6 +41,7 @@ import {
 import { prefetchCanvasPages, workspaceColor, type CanvasColor } from '@koharu/bridge/canvas'
 import { commands, type Frame, type Point, type TransformFrame } from '@koharu/bridge/protocol'
 import { Button } from '@koharu/ui/components/button'
+import { cn } from '@koharu/ui/lib/utils'
 
 const BRUSH_DIAMETER_STEP = 4
 
@@ -548,7 +549,12 @@ export function CanvasWorkspace() {
   }
 
   return (
-    <main className='relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-tl-2xl bg-[var(--surface-canvas)]'>
+    <main
+      className={cn(
+        'relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-tl-2xl bg-[var(--surface-canvas)]',
+        !page && 'koharu-aurora-canvas',
+      )}
+    >
       <CanvasCommandBar />
       <div className='relative flex min-h-0 min-w-0 flex-1'>
         <ToolBar />
@@ -778,7 +784,10 @@ export function CanvasWorkspace() {
             ref={setCanvasElement}
             data-testid='webgpu-canvas'
             aria-hidden
-            className='pointer-events-none absolute inset-0 block size-full'
+            className={cn(
+              'pointer-events-none absolute inset-0 block size-full',
+              page ? 'opacity-100' : 'opacity-0',
+            )}
           />
           {page && canvasState.status === 'ready' && (
             <CanvasOverlay

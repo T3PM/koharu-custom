@@ -29,7 +29,12 @@ import { TypesettingPreferences } from '@/components/preferences/TypesettingPref
 import { refreshPreferences, refreshTranslationModels, savePreferences } from '@/lib/backend'
 import { supportedLanguages } from '@/lib/i18n'
 import { pageKey, refresh } from '@/lib/queries'
-import { receivePreferences, useKoharuStore, type ShortcutAction } from '@/lib/store'
+import {
+  receivePreferences,
+  useKoharuStore,
+  type GlassSettings,
+  type ShortcutAction,
+} from '@/lib/store'
 import {
   type PipelineConfig,
   type Preferences,
@@ -66,6 +71,7 @@ export function SettingsPage() {
   const setOpen = useKoharuStore((state) => state.setSettingsOpen)
   const preferences = useKoharuStore((state) => state.preferences)
   const translationModels = useKoharuStore((state) => state.translationModels)
+  const glassEnabled = useKoharuStore((state) => state.glassSettings?.enabled ?? false)
   const [tab, setTab] = useState<Tab>('appearance')
   const [pipeline, setPipeline] = useState<PipelineConfig | null>(preferences?.pipeline ?? null)
   const [providers, setProviders] = useState<ProviderSettings | null>(
@@ -166,7 +172,12 @@ export function SettingsPage() {
   if (!open) return null
 
   return (
-    <section className='settings-page flex min-h-0 flex-1 bg-[var(--surface-sidebar)] text-foreground'>
+    <section
+      className={cn(
+        'settings-page flex min-h-0 flex-1 text-foreground',
+        glassEnabled ? 'bg-transparent' : 'bg-[var(--surface-sidebar)]',
+      )}
+    >
       <nav className='glass-surface flex w-64 shrink-0 flex-col bg-[var(--surface-sidebar)] px-3 py-4'>
         <Button
           type='button'
@@ -203,7 +214,7 @@ export function SettingsPage() {
           ))}
         </div>
       </nav>
-      <main className='relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-2xl bg-[var(--surface-canvas)] shadow-[var(--shadow-content)]'>
+      <main className='koharu-aurora-canvas relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-2xl bg-[var(--surface-canvas)] shadow-[var(--shadow-content)]'>
         <header className='flex h-14 shrink-0 items-center border-b border-border/80 px-8'>
           <h1 className='text-[13px] font-semibold tracking-[-0.02em]'>{t('settings.title')}</h1>
         </header>
@@ -253,10 +264,33 @@ export function SettingsPage() {
 function AppearancePreferences() {
   const { theme, setTheme } = useTheme()
   const { t, i18n } = useTranslation()
-  const glassSettings = useKoharuStore((state) => state.glassSettings) ?? {
-    enabled: false,
-    blur: 16,
-    opacity: 0.8,
+  const rawGlassSettings = useKoharuStore((state) => state.glassSettings) as
+    | Partial<GlassSettings>
+    | undefined
+  const glassSettings = {
+    enabled: typeof rawGlassSettings?.enabled === 'boolean' ? rawGlassSettings.enabled : false,
+    blur:
+      typeof rawGlassSettings?.blur === 'number' && Number.isFinite(rawGlassSettings.blur)
+        ? rawGlassSettings.blur
+        : 16,
+    opacity:
+      typeof rawGlassSettings?.opacity === 'number' && Number.isFinite(rawGlassSettings.opacity)
+        ? rawGlassSettings.opacity
+        : 0.8,
+    animatedAurora:
+      typeof rawGlassSettings?.animatedAurora === 'boolean'
+        ? rawGlassSettings.animatedAurora
+        : true,
+    auroraSpeed:
+      typeof rawGlassSettings?.auroraSpeed === 'number' &&
+      Number.isFinite(rawGlassSettings.auroraSpeed)
+        ? Math.min(2.0, Math.max(0.5, rawGlassSettings.auroraSpeed))
+        : 1,
+    auroraIntensity:
+      typeof rawGlassSettings?.auroraIntensity === 'number' &&
+      Number.isFinite(rawGlassSettings.auroraIntensity)
+        ? Math.min(1.0, Math.max(0.3, rawGlassSettings.auroraIntensity))
+        : 0.85,
   }
   const setGlassSettings = useKoharuStore((state) => state.setGlassSettings)
   const themes = [
@@ -269,6 +303,10 @@ function AppearancePreferences() {
     glassSettings.opacity <= 1
       ? Math.round(glassSettings.opacity * 100)
       : Math.round(glassSettings.opacity)
+  const intensityPercent =
+    glassSettings.auroraIntensity <= 1
+      ? Math.round(glassSettings.auroraIntensity * 100)
+      : Math.round(glassSettings.auroraIntensity)
 
   return (
     <PreferencePage
@@ -393,10 +431,83 @@ function AppearancePreferences() {
           </div>
         </PreferenceRow>
 
+        <PreferenceRow
+          title={t('settings.appearance.animatedAurora', 'Animated Aurora Background')}
+          description={t(
+            'settings.appearance.animatedAuroraDescription',
+            'Render smoothly drifting ambient gradient lights behind frosted glass surfaces.',
+          )}
+        >
+          <div className='flex h-8 items-center justify-end'>
+            <Switch
+              aria-label={t('settings.appearance.animatedAurora', 'Animated Aurora Background')}
+              checked={glassSettings.animatedAurora}
+              disabled={!glassSettings.enabled}
+              onCheckedChange={(checked) => setGlassSettings({ animatedAurora: checked })}
+            />
+          </div>
+        </PreferenceRow>
+        <PreferenceRow
+          title={t('settings.appearance.auroraSpeed', 'Animation Speed')}
+          description={t(
+            'settings.appearance.auroraSpeedDescription',
+            'Adjust ambient aurora motion speed (0.5x - 2.0x).',
+          )}
+        >
+          <div className='flex items-center justify-end gap-3'>
+            <Slider
+              aria-label={t('settings.appearance.auroraSpeed', 'Animation Speed')}
+              min={0.5}
+              max={2.0}
+              step={0.1}
+              value={glassSettings.auroraSpeed}
+              disabled={!glassSettings.enabled || !glassSettings.animatedAurora}
+              className='w-44'
+              onValueChange={(val) => {
+                const rawSpeed = typeof val === 'number' ? val : (val[0] ?? 1)
+                const auroraSpeed = Math.min(2.0, Math.max(0.5, Math.round(rawSpeed * 10) / 10))
+                setGlassSettings({ auroraSpeed })
+              }}
+            />
+            <span className='w-12 text-right font-mono text-[11px] text-muted-foreground tabular-nums'>
+              {glassSettings.auroraSpeed.toFixed(1)}x
+            </span>
+          </div>
+        </PreferenceRow>
+        <PreferenceRow
+          title={t('settings.appearance.auroraIntensity', 'Glow Intensity')}
+          description={t(
+            'settings.appearance.auroraIntensityDescription',
+            'Control ambient glow vibrancy behind frosted panels (30% - 100%).',
+          )}
+        >
+          <div className='flex items-center justify-end gap-3'>
+            <Slider
+              aria-label={t('settings.appearance.auroraIntensity', 'Glow Intensity')}
+              min={30}
+              max={100}
+              step={1}
+              value={intensityPercent}
+              disabled={!glassSettings.enabled || !glassSettings.animatedAurora}
+              className='w-44'
+              onValueChange={(val) => {
+                const percent = typeof val === 'number' ? val : (val[0] ?? 85)
+                setGlassSettings({ auroraIntensity: Math.round(percent) / 100 })
+              }}
+            />
+            <span className='w-12 text-right font-mono text-[11px] text-muted-foreground tabular-nums'>
+              {intensityPercent}%
+            </span>
+          </div>
+        </PreferenceRow>
+
         <GlassPreviewCard
           enabled={glassSettings.enabled}
           blur={glassSettings.blur}
           opacity={glassSettings.opacity}
+          animatedAurora={glassSettings.animatedAurora}
+          auroraSpeed={glassSettings.auroraSpeed}
+          auroraIntensity={glassSettings.auroraIntensity}
         />
       </PreferenceSection>
     </PreferencePage>
@@ -407,74 +518,199 @@ function GlassPreviewCard({
   enabled,
   blur,
   opacity,
+  animatedAurora,
+  auroraSpeed,
+  auroraIntensity,
 }: {
   enabled: boolean
   blur: number
   opacity: number
+  animatedAurora: boolean
+  auroraSpeed: number
+  auroraIntensity: number
 }) {
   const { t } = useTranslation()
   const opacityPercent = opacity <= 1 ? Math.round(opacity * 100) : Math.round(opacity)
+  const intensityPercent =
+    auroraIntensity <= 1 ? Math.round(auroraIntensity * 100) : Math.round(auroraIntensity)
+  const safeSpeed = Math.max(0.25, auroraSpeed)
+  const auroraActive = enabled && animatedAurora
+  const frostedStyle = {
+    backdropFilter: enabled ? `blur(${blur}px) saturate(160%)` : 'none',
+    WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(160%)` : 'none',
+    backgroundColor: enabled
+      ? `color-mix(in srgb, var(--card) ${opacityPercent}%, transparent)`
+      : 'var(--card)',
+  }
 
   return (
-    <div className='relative mt-5 overflow-hidden rounded-2xl border border-border/70 p-5 shadow-sm'>
-      {/* Background artwork & vibrant shapes to showcase frosted blur */}
-      <div className='absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-indigo-500/20 via-pink-500/20 to-amber-500/20 dark:from-indigo-950/40 dark:via-pink-950/30 dark:to-amber-950/30'>
-        <div className='absolute -top-6 -left-6 size-28 rounded-full bg-primary/40 blur-lg dark:bg-primary/50' />
-        <div className='absolute top-1/2 -right-4 size-32 rounded-full bg-blue-500/35 blur-xl dark:bg-blue-600/40' />
-        <div className='absolute -bottom-6 left-1/3 size-36 rounded-full bg-purple-500/30 blur-xl dark:bg-purple-600/35' />
-        {/* Sample manga typography behind the glass to verify visual blur */}
-        <div className='absolute inset-0 flex items-center justify-between px-6 opacity-30 select-none'>
-          <span className='font-serif text-4xl font-black text-foreground/40'>コマ</span>
-          <span className='font-serif text-5xl font-black text-foreground/30'>セリフ</span>
-          <span className='font-serif text-4xl font-black text-foreground/40'>翻訳</span>
-        </div>
-      </div>
-
-      {/* The Floating Frosted Glass Card */}
+    <div className='py-4'>
       <div
         className={cn(
-          'relative rounded-xl border p-4 transition-all duration-200',
-          enabled ? 'glass-surface shadow-lg' : 'bg-background/90 border-border/80',
+          'relative overflow-hidden rounded-2xl border border-border/70 p-4 shadow-sm',
+          enabled ? 'bg-[#f4f1f8] dark:bg-[#07050f]' : 'bg-muted/40 dark:bg-zinc-950/70',
         )}
-        style={{
-          backdropFilter: enabled ? `blur(${blur}px) saturate(180%)` : 'none',
-          WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(180%)` : 'none',
-          backgroundColor: enabled
-            ? `color-mix(in srgb, var(--surface-panel) ${opacityPercent}%, transparent)`
-            : undefined,
-          borderColor: enabled ? 'var(--glass-border)' : undefined,
-          boxShadow: enabled
-            ? '0 8px 32px 0 rgba(0, 0, 0, 0.12), inset 0 1px 0 0 rgba(255, 255, 255, 0.2)'
-            : undefined,
-        }}
       >
-        <div className='flex items-center justify-between gap-4'>
-          <div className='flex items-center gap-3'>
-            <div className='flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary'>
-              <Sparkles className='size-5' />
-            </div>
-            <div>
-              <p className='text-[13px] font-semibold tracking-[-0.01em] text-foreground'>
-                {t('settings.appearance.glassPreviewTitle', 'Frosted Glass Surface')}
-              </p>
-              <p className='text-[11px] text-muted-foreground'>
-                {enabled
-                  ? `${blur}px blur • ${opacityPercent}% opacity • Real-time Acrylic Diffusion`
-                  : t('settings.appearance.glassPreviewDisabled', 'Enable Acrylic Glass Theme above to activate.')}
-              </p>
-            </div>
+        {/* Ambient aurora orbs & subtle comic backdrop to showcase real-time frosted blur */}
+        <div aria-hidden='true' className='pointer-events-none absolute inset-0 overflow-hidden'>
+          <div
+            className='absolute inset-0 transition-opacity duration-300'
+            style={{ opacity: enabled ? auroraIntensity : 0.14 }}
+          >
+            <div
+              className='absolute -top-10 -left-8 size-44 rounded-full bg-fuchsia-500/45 blur-2xl dark:bg-fuchsia-500/40'
+              style={{
+                animation: auroraActive
+                  ? `koharu-aurora-drift-1 ${18 / safeSpeed}s ease-in-out infinite`
+                  : 'none',
+                willChange: auroraActive ? 'transform' : 'auto',
+              }}
+            />
+            <div
+              className='absolute top-2 -right-8 size-44 rounded-full bg-cyan-400/45 blur-2xl dark:bg-cyan-500/38'
+              style={{
+                animation: auroraActive
+                  ? `koharu-aurora-drift-2 ${22 / safeSpeed}s ease-in-out infinite`
+                  : 'none',
+                willChange: auroraActive ? 'transform' : 'auto',
+              }}
+            />
+            <div
+              className='absolute -bottom-10 left-1/3 size-48 rounded-full bg-rose-400/40 blur-2xl dark:bg-amber-500/30'
+              style={{
+                animation: auroraActive
+                  ? `koharu-aurora-drift-3 ${26 / safeSpeed}s ease-in-out infinite`
+                  : 'none',
+                willChange: auroraActive ? 'transform' : 'auto',
+              }}
+            />
           </div>
-          <div className='shrink-0'>
-            <span
+          {/* Sample manga typography behind the mini-workspace to show blur radius changes */}
+          <div className='absolute inset-0 flex items-center justify-between px-6 opacity-25 select-none'>
+            <span className='font-serif text-4xl font-black text-foreground/45'>コマ</span>
+            <span className='font-serif text-5xl font-black text-foreground/35'>セリフ</span>
+            <span className='font-serif text-4xl font-black text-foreground/45'>翻訳</span>
+          </div>
+        </div>
+
+        {/* Realistic dark/light frosted mini-workspace mockup */}
+        <div
+          className='relative overflow-hidden rounded-xl border shadow-lg'
+          style={{
+            borderColor: enabled ? 'var(--glass-border)' : 'var(--border)',
+            boxShadow: enabled
+              ? '0 10px 30px 0 rgba(0, 0, 0, 0.14), inset 0 1px 0 0 rgba(255, 255, 255, 0.18)'
+              : undefined,
+          }}
+        >
+          {/* Mini TitleBar */}
+          <div
+            aria-hidden='true'
+            className='flex h-6 items-center justify-between border-b border-border/50 px-3'
+            style={frostedStyle}
+          >
+            <div className='flex items-center gap-1.5'>
+              <span className='size-2 rounded-full bg-rose-400/80' />
+              <span className='size-2 rounded-full bg-amber-400/80' />
+              <span className='size-2 rounded-full bg-emerald-400/80' />
+              <span className='ml-1.5 text-[9px] font-semibold tracking-tight text-foreground/75'>
+                Koharu
+              </span>
+            </div>
+            <div className='h-2 w-14 rounded-full bg-foreground/10' />
+          </div>
+
+          {/* Mini 3-Pane Workspace Body */}
+          <div aria-hidden='true' className='flex h-24'>
+            {/* Left Mini PageRail */}
+            <div
+              className='flex w-14 shrink-0 flex-col gap-1.5 border-r border-border/50 p-1.5'
+              style={frostedStyle}
+            >
+              <div className='h-8 rounded border border-primary/40 bg-primary/15 p-1'>
+                <div className='h-full w-full rounded-[2px] bg-background/70' />
+              </div>
+              <div className='h-8 rounded border border-border/60 bg-foreground/5 p-1'>
+                <div className='h-full w-full rounded-[2px] bg-background/50' />
+              </div>
+            </div>
+
+            {/* Center Mini Canvas Stage */}
+            <div
               className={cn(
-                'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium tracking-wide uppercase',
-                enabled
-                  ? 'border border-primary/30 bg-primary/20 text-primary'
-                  : 'bg-muted text-muted-foreground',
+                'relative flex flex-1 items-center justify-center p-2',
+                enabled ? 'bg-transparent' : 'bg-[var(--surface-canvas)]',
               )}
             >
-              {enabled ? 'Active Glass' : 'Disabled'}
-            </span>
+              {/* Floating Mini ToolBar Pill */}
+              <div
+                className='absolute top-2 left-2 flex flex-col gap-1 rounded-lg border border-border/60 p-1 shadow-sm'
+                style={frostedStyle}
+              >
+                <span className='size-2 rounded-xs bg-primary/70' />
+                <span className='size-2 rounded-xs bg-foreground/25' />
+                <span className='size-2 rounded-xs bg-foreground/25' />
+              </div>
+
+              {/* Crisp Mini Comic Page */}
+              <div className='flex h-18 w-14 flex-col gap-1 rounded border border-border/80 bg-white p-1.5 shadow-sm dark:bg-zinc-900'>
+                <div className='flex h-7 items-center justify-end rounded-[2px] border border-zinc-300 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800'>
+                  <span className='h-3 w-4 rounded-full border border-zinc-400 bg-white dark:border-zinc-500 dark:bg-zinc-900' />
+                </div>
+                <div className='grid flex-1 grid-cols-2 gap-1'>
+                  <div className='rounded-[2px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
+                  <div className='rounded-[2px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Mini Inspector */}
+            <div
+              className='flex w-22 shrink-0 flex-col gap-1.5 border-l border-border/50 p-2'
+              style={frostedStyle}
+            >
+              <div className='h-2 w-10 rounded-full bg-foreground/20' />
+              <div className='h-4 rounded border border-border/60 bg-foreground/5' />
+              <div className='h-2 w-12 rounded-full bg-primary/35' />
+              <div className='h-4 rounded border border-border/60 bg-foreground/5' />
+            </div>
+          </div>
+
+          {/* Live Status Footer */}
+          <div
+            className='flex items-center justify-between gap-4 border-t border-border/50 px-3.5 py-2.5'
+            style={frostedStyle}
+          >
+            <div className='flex items-center gap-2.5'>
+              <div className='flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary'>
+                <Sparkles className='size-4' />
+              </div>
+              <div>
+                <p className='text-[12px] font-semibold tracking-[-0.01em] text-foreground'>
+                  {t('settings.appearance.glassPreviewTitle', 'Frosted Glass Surface')}
+                </p>
+                <p className='text-[10.5px] text-muted-foreground'>
+                  {enabled
+                    ? `${blur}px blur • ${opacityPercent}% opacity${animatedAurora ? ` • Aurora ${auroraSpeed.toFixed(1)}x (${intensityPercent}%)` : ' • Static Glass'}`
+                    : t(
+                        'settings.appearance.glassPreviewDisabled',
+                        'Enable Acrylic Glass Theme above to activate.',
+                      )}
+                </p>
+              </div>
+            </div>
+            <div className='shrink-0'>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium tracking-wide uppercase',
+                  enabled
+                    ? 'border border-primary/30 bg-primary/20 text-primary'
+                    : 'bg-muted text-muted-foreground',
+                )}
+              >
+                {enabled ? 'Active Glass' : 'Disabled'}
+              </span>
+            </div>
           </div>
         </div>
       </div>

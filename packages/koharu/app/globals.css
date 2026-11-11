@@ -76,7 +76,11 @@
 :root[data-glass='true'] {
   --glass-blur: 16px;
   --glass-opacity: 0.8;
-  --glass-border: rgb(255 255 255 / 0.4);
+  --aurora-speed: 1;
+  --aurora-intensity: 0.85;
+  --glass-border: rgb(255 255 255 / 0.45);
+  --glass-specular: rgb(255 255 255 / 0.6);
+  --glass-edge: rgb(17 17 17 / 0.05);
   --surface-titlebar: color-mix(in srgb, #fff6f7 calc(var(--glass-opacity) * 100%), transparent);
   --surface-toolbar: color-mix(in srgb, #ffffff calc(var(--glass-opacity) * 100%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -86,7 +90,9 @@
 }
 
 .dark[data-glass='true'] {
-  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-border: rgb(255 255 255 / 0.12);
+  --glass-specular: rgb(255 255 255 / 0.14);
+  --glass-edge: rgb(255 255 255 / 0.06);
   --surface-titlebar: color-mix(in srgb, #100c0e calc(var(--glass-opacity) * 100%), transparent);
   --surface-toolbar: color-mix(in srgb, #000000 calc(var(--glass-opacity) * 100%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -97,17 +103,19 @@
 
 /* Ambient Depth Glow for Glass Theme */
 :root[data-glass='true'] body {
+  background-color: #f4f1f8;
   background-image:
-    radial-gradient(circle at 10% 10%, rgb(240 123 137 / 0.15), transparent 45%),
+    radial-gradient(circle at 10% 10%, rgb(240 123 137 / 0.14), transparent 45%),
     radial-gradient(circle at 90% 90%, rgb(20 115 230 / 0.12), transparent 45%),
     radial-gradient(circle at 50% 50%, rgb(255 180 190 / 0.08), transparent 60%);
   background-attachment: fixed;
 }
 
 .dark[data-glass='true'] body {
+  background-color: #07050f;
   background-image:
-    radial-gradient(circle at 10% 10%, rgb(240 123 137 / 0.22), transparent 45%),
-    radial-gradient(circle at 90% 90%, rgb(20 115 230 / 0.18), transparent 45%),
+    radial-gradient(circle at 10% 10%, rgb(240 123 137 / 0.2), transparent 45%),
+    radial-gradient(circle at 90% 90%, rgb(20 115 230 / 0.16), transparent 45%),
     radial-gradient(circle at 50% 50%, rgb(160 50 80 / 0.12), transparent 60%);
   background-attachment: fixed;
 }
@@ -116,11 +124,48 @@
   [data-glass='true'] .glass-surface {
     backdrop-filter: blur(var(--glass-blur)) saturate(160%);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.12);
+    box-shadow:
+      inset 0 1px 0 0 var(--glass-specular, rgb(255 255 255 / 0.16)),
+      inset 0 0 0 1px var(--glass-edge, transparent),
+      var(--tw-shadow, 0 0 transparent);
   }
 
   [data-glass='true'] .glass-border {
     border-color: var(--glass-border);
+  }
+
+  [data-glass='true'] .koharu-aurora-canvas {
+    background-color: color-mix(in srgb, var(--surface-canvas) calc(var(--glass-opacity) * 70%), transparent);
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(140%);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(140%);
+  }
+
+  [data-glass='true'] .koharu-aurora-canvas [class*='surface-canvas'] {
+    background-color: transparent;
+  }
+
+  [data-aurora='true'] .koharu-aurora-orb-1,
+  .koharu-aurora-orb-1 {
+    animation: koharu-aurora-drift-1 calc(22s / max(var(--aurora-speed, 1), 0.25)) ease-in-out infinite;
+    will-change: transform;
+  }
+
+  [data-aurora='true'] .koharu-aurora-orb-2,
+  .koharu-aurora-orb-2 {
+    animation: koharu-aurora-drift-2 calc(28s / max(var(--aurora-speed, 1), 0.25)) ease-in-out infinite;
+    will-change: transform;
+  }
+
+  [data-aurora='true'] .koharu-aurora-orb-3,
+  .koharu-aurora-orb-3 {
+    animation: koharu-aurora-drift-3 calc(34s / max(var(--aurora-speed, 1), 0.25)) ease-in-out infinite;
+    will-change: transform;
+  }
+
+  [data-aurora='false'] .koharu-aurora-orb-1,
+  [data-aurora='false'] .koharu-aurora-orb-2,
+  [data-aurora='false'] .koharu-aurora-orb-3 {
+    animation-play-state: paused;
   }
 }
 
@@ -173,13 +218,10 @@
   * {
     scrollbar-color: color-mix(in srgb, var(--foreground) 22%, transparent) transparent;
     scrollbar-width: thin;
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
   }
 
   .startup-spinner {
-    animation: koharu-startup-spin 1800ms linear infinite !important;
+    animation: koharu-startup-spin 1800ms linear infinite;
   }
 }
 
@@ -209,6 +251,45 @@
 @keyframes koharu-startup-spin {
   to {
     transform: rotate(1turn);
+  }
+}
+
+@keyframes koharu-aurora-drift-1 {
+  0%,
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(14%, 8%, 0) scale(1.12) rotate(18deg);
+  }
+  66% {
+    transform: translate3d(4%, 16%, 0) scale(0.94) rotate(-12deg);
+  }
+}
+
+@keyframes koharu-aurora-drift-2 {
+  0%,
+  100% {
+    transform: translate3d(8%, 6%, 0) scale(1.04) rotate(0deg);
+  }
+  35% {
+    transform: translate3d(-14%, 12%, 0) scale(0.92) rotate(-22deg);
+  }
+  70% {
+    transform: translate3d(-6%, -12%, 0) scale(1.14) rotate(14deg);
+  }
+}
+
+@keyframes koharu-aurora-drift-3 {
+  0%,
+  100% {
+    transform: translate3d(0%, 8%, 0) scale(0.96) rotate(0deg);
+  }
+  30% {
+    transform: translate3d(-12%, -10%, 0) scale(1.1) rotate(24deg);
+  }
+  65% {
+    transform: translate3d(12%, -6%, 0) scale(1.02) rotate(-16deg);
   }
 }
 

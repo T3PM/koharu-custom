@@ -20,8 +20,11 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
   afterEach(() => {
     localStorage.clear()
     document.documentElement.removeAttribute('data-glass')
+    document.documentElement.removeAttribute('data-aurora')
     document.documentElement.style.removeProperty('--glass-blur')
     document.documentElement.style.removeProperty('--glass-opacity')
+    document.documentElement.style.removeProperty('--aurora-speed')
+    document.documentElement.style.removeProperty('--aurora-intensity')
     vi.restoreAllMocks()
   })
 
@@ -64,28 +67,46 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
     )
 
     it('handles partial objects with missing keys by falling back per-field', () => {
-      // Missing blur and opacity
-      localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ enabled: true }))
+      // Only enabled provided
+      localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ enabled: false }))
       expect(loadGlassSettings()).toEqual({
-        enabled: true,
-        blur: DEFAULT_GLASS_SETTINGS.blur,
-        opacity: DEFAULT_GLASS_SETTINGS.opacity,
+        ...DEFAULT_GLASS_SETTINGS,
+        enabled: false,
       })
 
-      // Missing enabled and opacity
+      // Only blur provided
       localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ blur: 24 }))
       expect(loadGlassSettings()).toEqual({
-        enabled: DEFAULT_GLASS_SETTINGS.enabled,
+        ...DEFAULT_GLASS_SETTINGS,
         blur: 24,
-        opacity: DEFAULT_GLASS_SETTINGS.opacity,
       })
 
-      // Missing enabled and blur
+      // Only opacity provided
       localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ opacity: 0.6 }))
       expect(loadGlassSettings()).toEqual({
-        enabled: DEFAULT_GLASS_SETTINGS.enabled,
-        blur: DEFAULT_GLASS_SETTINGS.blur,
+        ...DEFAULT_GLASS_SETTINGS,
         opacity: 0.6,
+      })
+
+      // Only animatedAurora provided
+      localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ animatedAurora: false }))
+      expect(loadGlassSettings()).toEqual({
+        ...DEFAULT_GLASS_SETTINGS,
+        animatedAurora: false,
+      })
+
+      // Only auroraSpeed provided
+      localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ auroraSpeed: 1.5 }))
+      expect(loadGlassSettings()).toEqual({
+        ...DEFAULT_GLASS_SETTINGS,
+        auroraSpeed: 1.5,
+      })
+
+      // Only auroraIntensity provided
+      localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ auroraIntensity: 0.5 }))
+      expect(loadGlassSettings()).toEqual({
+        ...DEFAULT_GLASS_SETTINGS,
+        auroraIntensity: 0.5,
       })
 
       // Empty object
@@ -140,20 +161,96 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       }
     })
 
-    it('rejects invalid types (NaN, string, null, boolean) for blur and opacity and uses defaults', () => {
+    it('defensively clamps extreme auroraSpeed values (min: 0.5, max: 2.0)', () => {
+      const cases = [
+        { input: -10, expected: 0.5 },
+        { input: 0, expected: 0.5 },
+        { input: 0.49, expected: 0.5 },
+        { input: 0.5, expected: 0.5 },
+        { input: 1.2, expected: 1.2 },
+        { input: 2.0, expected: 2.0 },
+        { input: 2.01, expected: 2.0 },
+        { input: 50, expected: 2.0 },
+      ]
+
+      for (const { input, expected } of cases) {
+        localStorage.setItem(
+          GLASS_SETTINGS_STORAGE_KEY,
+          JSON.stringify({ ...DEFAULT_GLASS_SETTINGS, auroraSpeed: input }),
+        )
+        const loaded = loadGlassSettings()
+        expect(loaded.auroraSpeed).toBeCloseTo(expected, 4)
+      }
+    })
+
+    it('defensively clamps extreme auroraIntensity values (min: 0.3, max: 1.0)', () => {
+      const cases = [
+        { input: -5, expected: 0.3 },
+        { input: 0, expected: 0.3 },
+        { input: 0.29, expected: 0.3 },
+        { input: 0.3, expected: 0.3 },
+        { input: 0.75, expected: 0.75 },
+        { input: 1.0, expected: 1.0 },
+        { input: 1.01, expected: 1.0 },
+        { input: 100, expected: 1.0 },
+      ]
+
+      for (const { input, expected } of cases) {
+        localStorage.setItem(
+          GLASS_SETTINGS_STORAGE_KEY,
+          JSON.stringify({ ...DEFAULT_GLASS_SETTINGS, auroraIntensity: input }),
+        )
+        const loaded = loadGlassSettings()
+        expect(loaded.auroraIntensity).toBeCloseTo(expected, 4)
+      }
+    })
+
+    it('rejects invalid types (NaN, string, null, boolean) for numeric and boolean fields and uses defaults', () => {
       const invalidCombinations = [
-        { blur: null, opacity: null },
-        { blur: '24', opacity: '0.85' },
-        { blur: true, opacity: false },
-        { blur: {}, opacity: [] },
-        { blur: undefined, opacity: undefined },
+        {
+          enabled: 'true',
+          blur: null,
+          opacity: null,
+          animatedAurora: 'false',
+          auroraSpeed: null,
+          auroraIntensity: null,
+        },
+        {
+          enabled: 1,
+          blur: '24',
+          opacity: '0.85',
+          animatedAurora: 0,
+          auroraSpeed: '1.5',
+          auroraIntensity: '0.9',
+        },
+        {
+          enabled: null,
+          blur: true,
+          opacity: false,
+          animatedAurora: null,
+          auroraSpeed: true,
+          auroraIntensity: false,
+        },
+        {
+          enabled: {},
+          blur: {},
+          opacity: [],
+          animatedAurora: [],
+          auroraSpeed: {},
+          auroraIntensity: [],
+        },
+        {
+          blur: undefined,
+          opacity: undefined,
+          auroraSpeed: undefined,
+          auroraIntensity: undefined,
+        },
       ]
 
       for (const inv of invalidCombinations) {
-        localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify({ enabled: true, ...inv }))
+        localStorage.setItem(GLASS_SETTINGS_STORAGE_KEY, JSON.stringify(inv))
         const loaded = loadGlassSettings()
-        expect(loaded.blur).toBe(DEFAULT_GLASS_SETTINGS.blur)
-        expect(loaded.opacity).toBe(DEFAULT_GLASS_SETTINGS.opacity)
+        expect(loaded).toEqual(DEFAULT_GLASS_SETTINGS)
       }
     })
 
@@ -172,7 +269,14 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       })
 
       expect(() =>
-        saveGlassSettings({ enabled: true, blur: 20, opacity: 0.7 }),
+        saveGlassSettings({
+          enabled: true,
+          blur: 20,
+          opacity: 0.7,
+          animatedAurora: true,
+          auroraSpeed: 1,
+          auroraIntensity: 0.85,
+        }),
       ).not.toThrow()
 
       setItemSpy.mockRestore()
@@ -187,76 +291,135 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         setGlassSettings((prev) => ({ enabled: !prev.enabled }))
       }
 
-      // 1000 toggles starting from false should end on false
-      expect(useKoharuStore.getState().glassSettings.enabled).toBe(false)
+      // 1000 toggles starting from default (true) should end on true
+      expect(useKoharuStore.getState().glassSettings.enabled).toBe(DEFAULT_GLASS_SETTINGS.enabled)
       const persisted = JSON.parse(localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)!)
-      expect(persisted.enabled).toBe(false)
+      expect(persisted.enabled).toBe(DEFAULT_GLASS_SETTINGS.enabled)
     })
 
-    it('survives rapid interleaved updates of blur and opacity (500 iterations)', () => {
+    it('survives rapid interleaved updates of blur, opacity, and aurora values (500 iterations)', () => {
       const { setGlassSettings } = useKoharuStore.getState()
 
       for (let i = 1; i <= 500; i++) {
         const blur = 8 + (i % 25) // ranges 8 to 32
         const opacity = 0.4 + ((i % 55) / 100) // ranges 0.40 to 0.94
-        setGlassSettings({ blur, opacity })
+        const auroraSpeed = Number((0.5 + ((i % 15) / 10)).toFixed(1)) // ranges 0.5 to 1.9
+        const auroraIntensity = Number((0.3 + ((i % 70) / 100)).toFixed(2)) // ranges 0.30 to 0.99
+        setGlassSettings({ blur, opacity, auroraSpeed, auroraIntensity })
       }
 
       const finalState = useKoharuStore.getState().glassSettings
       const expectedBlur = 8 + (500 % 25)
       const expectedOpacity = 0.4 + ((500 % 55) / 100)
+      const expectedSpeed = Number((0.5 + ((500 % 15) / 10)).toFixed(1))
+      const expectedIntensity = Number((0.3 + ((500 % 70) / 100)).toFixed(2))
 
       expect(finalState.blur).toBe(expectedBlur)
       expect(finalState.opacity).toBeCloseTo(expectedOpacity, 5)
+      expect(finalState.auroraSpeed).toBeCloseTo(expectedSpeed, 5)
+      expect(finalState.auroraIntensity).toBeCloseTo(expectedIntensity, 5)
 
       const persisted = JSON.parse(localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)!)
       expect(persisted.blur).toBe(expectedBlur)
       expect(persisted.opacity).toBeCloseTo(expectedOpacity, 5)
+      expect(persisted.auroraSpeed).toBeCloseTo(expectedSpeed, 5)
+      expect(persisted.auroraIntensity).toBeCloseTo(expectedIntensity, 5)
     })
 
     it('synchronously maintains state identity across functional and object updates', () => {
       const { setGlassSettings } = useKoharuStore.getState()
 
-      setGlassSettings({ enabled: true, blur: 18, opacity: 0.65 })
-      setGlassSettings((prev) => ({ blur: prev.blur + 2 }))
-      setGlassSettings({ opacity: 0.75 })
+      setGlassSettings({
+        enabled: true,
+        blur: 18,
+        opacity: 0.65,
+        animatedAurora: false,
+        auroraSpeed: 1.2,
+        auroraIntensity: 0.7,
+      })
+      setGlassSettings((prev) => ({ blur: prev.blur + 2, animatedAurora: !prev.animatedAurora }))
+      setGlassSettings({ opacity: 0.75, auroraIntensity: 0.9 })
 
-      const current = useKoharuStore.getState().glassSettings
-      expect(current).toEqual({
+      const expected: GlassSettings = {
         enabled: true,
         blur: 20,
         opacity: 0.75,
-      })
-      expect(JSON.parse(localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)!)).toEqual({
-        enabled: true,
-        blur: 20,
-        opacity: 0.75,
-      })
+        animatedAurora: true,
+        auroraSpeed: 1.2,
+        auroraIntensity: 0.9,
+      }
+      expect(useKoharuStore.getState().glassSettings).toEqual(expected)
+      expect(JSON.parse(localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)!)).toEqual(expected)
     })
   })
 
   describe('3. DOM Synchronization Integrity (GlassSynchronizer)', () => {
     it('reflects initial enabled: false state accurately on document.documentElement', () => {
       useKoharuStore.setState({
-        glassSettings: { enabled: false, blur: 16, opacity: 0.8 },
+        glassSettings: {
+          enabled: false,
+          blur: 16,
+          opacity: 0.8,
+          animatedAurora: true,
+          auroraSpeed: 1.2,
+          auroraIntensity: 0.6,
+        },
       })
 
       render(<GlassSynchronizer />)
 
       expect(document.documentElement.getAttribute('data-glass')).toBe('false')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('false')
       expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe('16px')
       expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe('0.8')
+      expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe('1.2')
+      expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe('0.6')
     })
 
     it('accurately updates DOM attributes and properties across rapid state changes in React act()', () => {
       render(<GlassSynchronizer />)
 
       const testSequence: GlassSettings[] = [
-        { enabled: true, blur: 8, opacity: 0.4 },
-        { enabled: true, blur: 32, opacity: 0.95 },
-        { enabled: false, blur: 32, opacity: 0.95 },
-        { enabled: true, blur: 20, opacity: 0.7 },
-        { enabled: false, blur: 16, opacity: 0.8 },
+        {
+          enabled: true,
+          blur: 8,
+          opacity: 0.4,
+          animatedAurora: true,
+          auroraSpeed: 0.5,
+          auroraIntensity: 0.3,
+        },
+        {
+          enabled: true,
+          blur: 32,
+          opacity: 0.95,
+          animatedAurora: false,
+          auroraSpeed: 2.0,
+          auroraIntensity: 1.0,
+        },
+        {
+          enabled: false,
+          blur: 32,
+          opacity: 0.95,
+          animatedAurora: true,
+          auroraSpeed: 1.5,
+          auroraIntensity: 0.8,
+        },
+        {
+          enabled: true,
+          blur: 20,
+          opacity: 0.7,
+          animatedAurora: true,
+          auroraSpeed: 1.1,
+          auroraIntensity: 0.75,
+        },
+        {
+          enabled: false,
+          blur: 16,
+          opacity: 0.8,
+          animatedAurora: false,
+          auroraSpeed: 1.0,
+          auroraIntensity: 0.85,
+        },
       ]
 
       for (const step of testSequence) {
@@ -267,11 +430,20 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         expect(document.documentElement.getAttribute('data-glass')).toBe(
           step.enabled ? 'true' : 'false',
         )
+        expect(document.documentElement.getAttribute('data-aurora')).toBe(
+          step.enabled && step.animatedAurora ? 'true' : 'false',
+        )
         expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe(
           `${step.blur}px`,
         )
         expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe(
           String(step.opacity),
+        )
+        expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe(
+          String(step.auroraSpeed),
+        )
+        expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe(
+          String(step.auroraIntensity),
         )
       }
     })
@@ -284,18 +456,27 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
           enabled: true,
           blur: 25,
           opacity: 0.88,
+          animatedAurora: true,
+          auroraSpeed: 1.6,
+          auroraIntensity: 0.9,
         })
       })
 
       expect(document.documentElement.getAttribute('data-glass')).toBe('true')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('true')
       expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe('25px')
       expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe('0.88')
+      expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe('1.6')
+      expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe('0.9')
 
       unmount()
 
       expect(document.documentElement.getAttribute('data-glass')).toBeNull()
+      expect(document.documentElement.getAttribute('data-aurora')).toBeNull()
       expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe('')
       expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe('')
+      expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe('')
+      expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe('')
     })
 
     it('re-mounts cleanly without stale attribute or variable leakage', () => {
@@ -306,33 +487,48 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
           enabled: true,
           blur: 30,
           opacity: 0.92,
+          animatedAurora: false,
+          auroraSpeed: 1.3,
+          auroraIntensity: 0.45,
         })
       })
       unmount()
 
       // After unmount, attributes are removed
       expect(document.documentElement.getAttribute('data-glass')).toBeNull()
+      expect(document.documentElement.getAttribute('data-aurora')).toBeNull()
 
       // Second mount
       render(<GlassSynchronizer />)
       expect(document.documentElement.getAttribute('data-glass')).toBe('true')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('false')
       expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe('30px')
       expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe('0.92')
+      expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe('1.3')
+      expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe('0.45')
     })
 
-    it('ensures data-glass="false" is explicitly set when disabled (allowing opaque fallback)', () => {
+    it('ensures data-glass="false" and data-aurora="false" are explicitly set when disabled (allowing opaque fallback)', () => {
       render(<GlassSynchronizer />)
 
       act(() => {
-        useKoharuStore.getState().setGlassSettings({ enabled: true })
+        useKoharuStore.getState().setGlassSettings({ enabled: true, animatedAurora: true })
       })
       expect(document.documentElement.getAttribute('data-glass')).toBe('true')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('true')
 
       act(() => {
-        useKoharuStore.getState().setGlassSettings({ enabled: false })
+        useKoharuStore.getState().setGlassSettings({ enabled: true, animatedAurora: false })
       })
-      // Must be explicitly "false", not missing or "true", so [data-glass='true'] selectors deactivate
+      expect(document.documentElement.getAttribute('data-glass')).toBe('true')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('false')
+
+      act(() => {
+        useKoharuStore.getState().setGlassSettings({ enabled: false, animatedAurora: true })
+      })
+      // Must be explicitly "false", not missing or "true", so [data-glass='true'] / [data-aurora='true'] selectors deactivate
       expect(document.documentElement.getAttribute('data-glass')).toBe('false')
+      expect(document.documentElement.getAttribute('data-aurora')).toBe('false')
     })
   })
 
@@ -340,48 +536,71 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
     it('saves extreme values to localStorage and loads clamped on next loadGlassSettings', () => {
       const { setGlassSettings } = useKoharuStore.getState()
 
-      // Extreme blur (>100) and extreme opacity (>1)
-      setGlassSettings({ blur: 500, opacity: 5.0 })
+      // Extreme high values
+      setGlassSettings({ blur: 500, opacity: 5.0, auroraSpeed: 10.0, auroraIntensity: 5.0 })
       expect(loadGlassSettings()).toEqual({
         enabled: DEFAULT_GLASS_SETTINGS.enabled,
         blur: 32,
         opacity: 0.95,
+        animatedAurora: DEFAULT_GLASS_SETTINGS.animatedAurora,
+        auroraSpeed: 2.0,
+        auroraIntensity: 1.0,
       })
 
-      // Negative blur and negative opacity
-      setGlassSettings({ blur: -99, opacity: -2.5 })
+      // Negative values
+      setGlassSettings({ blur: -99, opacity: -2.5, auroraSpeed: -3.0, auroraIntensity: -1.0 })
       expect(loadGlassSettings()).toEqual({
         enabled: DEFAULT_GLASS_SETTINGS.enabled,
         blur: 8,
         opacity: 0.4,
+        animatedAurora: DEFAULT_GLASS_SETTINGS.animatedAurora,
+        auroraSpeed: 0.5,
+        auroraIntensity: 0.3,
       })
 
-      // Blur 0 and opacity 0
-      setGlassSettings({ blur: 0, opacity: 0 })
+      // Zero values
+      setGlassSettings({ blur: 0, opacity: 0, auroraSpeed: 0, auroraIntensity: 0 })
       expect(loadGlassSettings()).toEqual({
         enabled: DEFAULT_GLASS_SETTINGS.enabled,
         blur: 8,
         opacity: 0.4,
+        animatedAurora: DEFAULT_GLASS_SETTINGS.animatedAurora,
+        auroraSpeed: 0.5,
+        auroraIntensity: 0.3,
       })
     })
 
     it('handles NaN and undefined inputs in setGlassSettings safely', () => {
       const { setGlassSettings } = useKoharuStore.getState()
 
-      setGlassSettings({ blur: NaN, opacity: NaN })
+      setGlassSettings({
+        blur: NaN,
+        opacity: NaN,
+        auroraSpeed: NaN,
+        auroraIntensity: NaN,
+      })
       // JSON.stringify converts NaN to null in localStorage
       const loaded = loadGlassSettings()
       expect(loaded.blur).toBe(DEFAULT_GLASS_SETTINGS.blur)
       expect(loaded.opacity).toBe(DEFAULT_GLASS_SETTINGS.opacity)
+      expect(loaded.auroraSpeed).toBe(DEFAULT_GLASS_SETTINGS.auroraSpeed)
+      expect(loaded.auroraIntensity).toBe(DEFAULT_GLASS_SETTINGS.auroraIntensity)
     })
 
     it('handles string values coerced or injected into setGlassSettings gracefully on reload', () => {
       const { setGlassSettings } = useKoharuStore.getState()
 
-      setGlassSettings({ blur: 'huge' as unknown as number, opacity: 'very-opaque' as unknown as number })
+      setGlassSettings({
+        blur: 'huge' as unknown as number,
+        opacity: 'very-opaque' as unknown as number,
+        auroraSpeed: 'fast' as unknown as number,
+        auroraIntensity: 'bright' as unknown as number,
+      })
       const loaded = loadGlassSettings()
       expect(loaded.blur).toBe(DEFAULT_GLASS_SETTINGS.blur)
       expect(loaded.opacity).toBe(DEFAULT_GLASS_SETTINGS.opacity)
+      expect(loaded.auroraSpeed).toBe(DEFAULT_GLASS_SETTINGS.auroraSpeed)
+      expect(loaded.auroraIntensity).toBe(DEFAULT_GLASS_SETTINGS.auroraIntensity)
     })
   })
 
@@ -394,21 +613,43 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         const enabled = i % 2 === 0
         const blur = 8 + (i % 25)
         const opacity = Number((0.4 + (i % 50) / 100).toFixed(2))
+        const animatedAurora = i % 3 !== 0
+        const auroraSpeed = Number((0.5 + (i % 15) / 10).toFixed(1))
+        const auroraIntensity = Number((0.3 + (i % 70) / 100).toFixed(2))
 
         act(() => {
-          useKoharuStore.getState().setGlassSettings({ enabled, blur, opacity })
+          useKoharuStore.getState().setGlassSettings({
+            enabled,
+            blur,
+            opacity,
+            animatedAurora,
+            auroraSpeed,
+            auroraIntensity,
+          })
         })
 
         // Verify synchronous DOM sync
         expect(document.documentElement.getAttribute('data-glass')).toBe(enabled ? 'true' : 'false')
+        expect(document.documentElement.getAttribute('data-aurora')).toBe(
+          enabled && animatedAurora ? 'true' : 'false',
+        )
         expect(document.documentElement.style.getPropertyValue('--glass-blur')).toBe(`${blur}px`)
         expect(document.documentElement.style.getPropertyValue('--glass-opacity')).toBe(String(opacity))
+        expect(document.documentElement.style.getPropertyValue('--aurora-speed')).toBe(
+          String(auroraSpeed),
+        )
+        expect(document.documentElement.style.getPropertyValue('--aurora-intensity')).toBe(
+          String(auroraIntensity),
+        )
 
         // Verify storage
         const stored = JSON.parse(localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)!)
         expect(stored.enabled).toBe(enabled)
         expect(stored.blur).toBe(blur)
         expect(stored.opacity).toBe(opacity)
+        expect(stored.animatedAurora).toBe(animatedAurora)
+        expect(stored.auroraSpeed).toBe(auroraSpeed)
+        expect(stored.auroraIntensity).toBe(auroraIntensity)
       }
     })
   })

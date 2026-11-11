@@ -45,14 +45,25 @@ export interface GlassSettings {
   enabled: boolean
   blur: number
   opacity: number
+  animatedAurora: boolean
+  auroraSpeed: number
+  auroraIntensity: number
 }
 
 export const GLASS_SETTINGS_STORAGE_KEY = 'koharu_glass_settings'
 
 export const DEFAULT_GLASS_SETTINGS: GlassSettings = {
-  enabled: false,
-  blur: 16,
-  opacity: 0.8,
+  enabled: true,
+  blur: 20,
+  opacity: 0.78,
+  animatedAurora: true,
+  auroraSpeed: 1,
+  auroraIntensity: 0.85,
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, value))
 }
 
 export function loadGlassSettings(): GlassSettings {
@@ -61,16 +72,29 @@ export function loadGlassSettings(): GlassSettings {
     const raw = window.localStorage.getItem(GLASS_SETTINGS_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
-      return {
-        enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : DEFAULT_GLASS_SETTINGS.enabled,
-        blur:
-          typeof parsed?.blur === 'number' && !Number.isNaN(parsed.blur)
-            ? Math.min(32, Math.max(8, parsed.blur))
-            : DEFAULT_GLASS_SETTINGS.blur,
-        opacity:
-          typeof parsed?.opacity === 'number' && !Number.isNaN(parsed.opacity)
-            ? Math.min(0.95, Math.max(0.4, parsed.opacity))
-            : DEFAULT_GLASS_SETTINGS.opacity,
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return {
+          enabled:
+            typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_GLASS_SETTINGS.enabled,
+          blur: clampNumber(parsed.blur, 8, 32, DEFAULT_GLASS_SETTINGS.blur),
+          opacity: clampNumber(parsed.opacity, 0.4, 0.95, DEFAULT_GLASS_SETTINGS.opacity),
+          animatedAurora:
+            typeof parsed.animatedAurora === 'boolean'
+              ? parsed.animatedAurora
+              : DEFAULT_GLASS_SETTINGS.animatedAurora,
+          auroraSpeed: clampNumber(
+            parsed.auroraSpeed,
+            0.5,
+            2.0,
+            DEFAULT_GLASS_SETTINGS.auroraSpeed,
+          ),
+          auroraIntensity: clampNumber(
+            parsed.auroraIntensity,
+            0.3,
+            1.0,
+            DEFAULT_GLASS_SETTINGS.auroraIntensity,
+          ),
+        }
       }
     }
   } catch {}
@@ -181,8 +205,9 @@ export const useKoharuStore = create<KoharuStore>()((set) => ({
     })),
   setGlassSettings: (patch) =>
     set((state) => {
-      const nextPatch = typeof patch === 'function' ? patch(state.glassSettings) : patch
-      const nextSettings: GlassSettings = { ...state.glassSettings, ...nextPatch }
+      const currentSettings: GlassSettings = { ...DEFAULT_GLASS_SETTINGS, ...state.glassSettings }
+      const nextPatch = typeof patch === 'function' ? patch(currentSettings) : patch
+      const nextSettings: GlassSettings = { ...currentSettings, ...nextPatch }
       saveGlassSettings(nextSettings)
       return { glassSettings: nextSettings }
     }),
