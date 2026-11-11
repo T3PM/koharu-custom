@@ -3,6 +3,19 @@ setlocal enabledelayedexpansion
 title Koharu Build System
 cd /d "%~dp0"
 
+:: Prerequisite check: ensure node is in PATH
+where node >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo.
+    echo ============================================================
+    echo [ERROR] Node.js is not found in your system PATH.
+    echo Please install Node.js version 18 or newer from https://nodejs.org/
+    echo ============================================================
+    echo.
+    pause
+    exit /b 1
+)
+
 :: Direct CLI argument dispatch
 if "%~1"=="1" goto normal_build
 if /i "%~1"=="normal" goto normal_build
@@ -32,26 +45,46 @@ echo ============================================================
 echo.
 echo  Workspace: %~dp0
 echo.
-echo  Select a build mode:
+echo  Primary Build Modes:
 echo.
 echo    [1] Normal Build
 echo        - Runs TypeScript typecheck, Oxlint, and Next.js export build
 echo.
-echo    [2] Custom Build
-echo        - Select specific build pipeline steps, tests, or clean builds
+echo    [2] Custom Build Menu
+echo        - Access advanced pipeline options, test runners, dev server
 echo.
-echo    [3] Exit
+echo  Quick Shortcuts:
+echo.
+echo    [7] Build Koharu EXE Installer (.koharu)
+echo    [8] Build Koharu Custom EXE Installer (.koharu-custom)
+echo    [9] Build Both EXE Installers (Normal ^& Custom)
+echo    [10] Run Detection Benchmark Evaluation
+echo.
+echo    [3] Exit (or Q)
 echo.
 echo ============================================================
 set choice=
-set /p choice="Enter choice [1-3]: "
+set /p choice="Enter choice [1-3, 7-10, Q]: "
+if defined choice set choice=!choice: =!
 
+if /i "%choice%"=="Q" goto exit_script
+if "%choice%"=="3" goto exit_script
 if "%choice%"=="1" goto normal_build
 if "%choice%"=="2" goto custom_menu
-if "%choice%"=="3" goto exit_script
+if "%choice%"=="7" goto custom_build_normal
+if "%choice%"=="8" goto custom_build_custom
+if "%choice%"=="9" goto custom_build_both
+if "%choice%"=="10" goto custom_eval_detection
+if /i "%choice%"=="dist" goto custom_open_dist
+if /i "%choice%"=="fast" goto custom_fast_build
+if /i "%choice%"=="gate" goto custom_full_gate
+if /i "%choice%"=="clean" goto custom_clean_build
+if /i "%choice%"=="typecheck" goto custom_type_lint_only
+if /i "%choice%"=="test" goto custom_run_tests
+if /i "%choice%"=="dev" goto custom_dev_server
 
 echo.
-echo [!] Invalid selection. Please enter 1, 2, or 3.
+echo [!] Invalid selection. Please enter 1, 2, 3, or a shortcut number.
 ping -n 3 127.0.0.1 >nul 2>&1
 goto main_menu
 
@@ -130,6 +163,7 @@ echo.
 echo ============================================================
 set custom_choice=
 set /p custom_choice="Enter choice [1-10, O, B]: "
+if defined custom_choice set custom_choice=!custom_choice: =!
 
 if /i "%custom_choice%"=="B" goto main_menu
 if /i "%custom_choice%"=="O" goto custom_open_dist
@@ -327,12 +361,12 @@ call :ensure_workspace_links
 node node_modules\next\dist\bin\next build packages\koharu --webpack
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
-echo [2/2] Generating Distribution & Windows Installer (EXE)...
+echo [2/2] Generating Distribution ^& Windows Installer (EXE)...
 node scripts\build_installers.js normal
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
 echo ============================================================
-echo [SUCCESS] Normal build & EXE installer created successfully!
+echo [SUCCESS] Normal build ^& EXE installer created successfully!
 echo Output EXE: %~dp0target\release\bundle\setup\koharu_0.83.5_x64-setup.exe
 echo Output Dist: %~dp0dist
 echo ============================================================
@@ -349,7 +383,7 @@ call :ensure_workspace_links
 node node_modules\next\dist\bin\next build packages\koharu --webpack
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
-echo [2/2] Generating Distribution & Windows Installer (EXE)...
+echo [2/2] Generating Distribution ^& Windows Installer (EXE)...
 node scripts\build_installers.js custom
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
@@ -364,19 +398,19 @@ goto custom_menu
 :custom_build_both
 cls
 echo ============================================================
-echo           BUILDING BOTH KOHARU NORMAL & CUSTOM
+echo           BUILDING BOTH KOHARU NORMAL ^& CUSTOM
 echo ============================================================
 echo [1/2] Building Next.js Web Assets...
 call :ensure_workspace_links
 node node_modules\next\dist\bin\next build packages\koharu --webpack
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
-echo [2/2] Generating Distributions & Both Windows Installers (EXE)...
+echo [2/2] Generating Distributions ^& Both Windows Installers (EXE)...
 node scripts\build_installers.js both
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
 echo ============================================================
-echo [SUCCESS] Both builds & EXE installers created successfully!
+echo [SUCCESS] Both builds ^& EXE installers created successfully!
 echo Output Folder: %~dp0target\release\bundle\setup
 echo ============================================================
 pause
@@ -384,10 +418,17 @@ goto custom_menu
 
 :custom_open_dist
 cls
-echo Opening bundle setup folder in Windows Explorer...
-explorer "%~dp0target\release\bundle\setup"
-goto custom_menu
-explorer "%~dp0dist"
+if exist "%~dp0target\release\bundle\setup" (
+    echo Opening bundle setup folder in Windows Explorer...
+    explorer "%~dp0target\release\bundle\setup"
+) else if exist "%~dp0dist" (
+    echo Opening dist folder in Windows Explorer...
+    explorer "%~dp0dist"
+) else (
+    echo [!] Build output folders dist or target do not exist yet.
+    echo Please run a build option first.
+    pause
+)
 goto custom_menu
 
 :: -------------------------------------------------------------
@@ -406,9 +447,10 @@ if not exist "node_modules\@koharu\bridge" (
 exit /b 0
 
 :build_failed
+set "FAILED_CODE=%ERRORLEVEL%"
 echo.
 echo ============================================================
-echo [FAILED] The build encountered an error.
+echo [FAILED] The build encountered an error (exit code: %FAILED_CODE%).
 echo Review the error message above for details.
 echo ============================================================
 echo.
