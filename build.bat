@@ -354,7 +354,7 @@ node scripts\build_installers.js custom
 if %ERRORLEVEL% NEQ 0 goto build_failed
 echo.
 echo ============================================================
-echo [SUCCESS] Custom build & EXE installer created successfully!
+echo [SUCCESS] Custom build ^& EXE installer created successfully!
 echo Output EXE: %~dp0target\release\bundle\setup\Koharu Custom_0.83.5_x64-setup.exe
 echo Output Dist: %~dp0dist
 echo ============================================================
