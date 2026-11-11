@@ -76,6 +76,44 @@ export function saveTranslationSettings(settings: TranslationSettings): void {
   } catch {}
 }
 
+export function validateCustomEndpoint(endpoint: string): void {
+  const trimmed = endpoint.trim()
+  if (!trimmed) return
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error(`Invalid custom endpoint URL: ${trimmed}`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid custom endpoint protocol: ${parsed.protocol}. Only http and https are allowed.`)
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (
+    hostname === '169.254.169.254' ||
+    hostname.startsWith('169.254.') ||
+    hostname === 'metadata.google.internal' ||
+    hostname === 'fd00:ec2::254'
+  ) {
+    throw new Error(`Custom endpoint points to forbidden cloud metadata service: ${hostname}`)
+  }
+}
+
+export function sanitizeErrorMessage(raw: string, maxLength = 200): string {
+  let cleaned = raw
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/(?:sk-[A-Za-z0-9\-_]{8,}|AIza[A-Za-z0-9\-_]{20,})/gi, '[REDACTED]')
+    .replace(/key=[A-Za-z0-9\-_]+/gi, 'key=[REDACTED]')
+    .replace(/[A-Z]:\\[^\s"']+/gi, '[PATH]')
+    .replace(/\/(?:home|usr|etc|var|tmp)\/[^\s"']+/gi, '[PATH]')
+    .trim()
+
+  if (cleaned.length > maxLength) {
+    cleaned = `${cleaned.slice(0, maxLength)}...`
+  }
+  return cleaned
+}
+
 export async function executeTranslation(
   sourceText: string,
   settings: TranslationSettings,
@@ -85,6 +123,10 @@ export async function executeTranslation(
 ): Promise<string> {
   const text = sourceText.trim()
   if (!text) return ''
+
+  if (settings.customEndpoint?.trim()) {
+    validateCustomEndpoint(settings.customEndpoint)
+  }
 
   const gSettings = glossarySettings || loadGlossarySettings()
   const useGlossary = gSettings.enabled && glossaryEntries && glossaryEntries.length > 0
@@ -130,6 +172,9 @@ export async function executeTranslation(
     case 'openai':
     case 'openrouter': {
       const isOR = settings.provider === 'openrouter'
+      if (settings.customEndpoint?.trim()) {
+        validateCustomEndpoint(settings.customEndpoint)
+      }
       const endpoint =
         settings.customEndpoint ||
         (isOR
@@ -153,7 +198,7 @@ export async function executeTranslation(
         }),
       })
       if (!res.ok) {
-        const err = await res.text()
+        const err = sanitizeErrorMessage(await res.text())
         throw new Error(`LLM Error (${res.status}): ${err}`)
       }
       const data = await res.json()
@@ -163,10 +208,13 @@ export async function executeTranslation(
 
     case 'gemini': {
       const model = settings.model || 'gemini-1.5-flash'
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${settings.apiKey.trim()}`
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': settings.apiKey.trim(),
+        },
         body: JSON.stringify({
           system_instruction: { parts: [{ text: prompt }] },
           contents: [{ parts: [{ text: `Translate the following text into ${target}:\n${textToTranslate}` }] }],
@@ -174,7 +222,7 @@ export async function executeTranslation(
         }),
       })
       if (!res.ok) {
-        const err = await res.text()
+        const err = sanitizeErrorMessage(await res.text())
         throw new Error(`Gemini Error (${res.status}): ${err}`)
       }
       const data = await res.json()
@@ -184,6 +232,9 @@ export async function executeTranslation(
 
     case 'claude': {
       const model = settings.model || 'claude-3-5-haiku-latest'
+      if (settings.customEndpoint?.trim()) {
+        validateCustomEndpoint(settings.customEndpoint)
+      }
       const endpoint = settings.customEndpoint || 'https://api.anthropic.com/v1/messages'
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -202,7 +253,7 @@ export async function executeTranslation(
         }),
       })
       if (!res.ok) {
-        const err = await res.text()
+        const err = sanitizeErrorMessage(await res.text())
         throw new Error(`Claude Error (${res.status}): ${err}`)
       }
       const data = await res.json()
@@ -228,7 +279,7 @@ export async function executeTranslation(
         body: body.toString(),
       })
       if (!res.ok) {
-        const err = await res.text()
+        const err = sanitizeErrorMessage(await res.text())
         throw new Error(`DeepL Error (${res.status}): ${err}`)
       }
       const data = await res.json()

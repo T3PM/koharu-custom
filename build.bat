@@ -257,8 +257,9 @@ echo               STARTING LOCAL DEV SERVER
 echo ============================================================
 call :ensure_workspace_links
 echo Starting Next.js development server on http://localhost:3000 ...
-cd packages\koharu
+pushd packages\koharu
 node ..\..\node_modules\next\dist\bin\next dev --port 3000
+popd
 pause
 goto custom_menu
 
@@ -267,10 +268,54 @@ cls
 echo ============================================================
 echo          RUNNING DETECTION BENCHMARK EVALUATION
 echo ============================================================
-node scripts\eval_detection.ts %2 %3 %4 %5 %6
+if not "%~2"=="" (
+    shift
+    node scripts\eval_detection.ts %1 %2 %3 %4 %5 %6 %7 %8 %9
+    exit /b !ERRORLEVEL!
+)
+
+echo Detection benchmark compares model predictions against ground truth.
 echo.
+echo Select evaluation mode:
+echo   [1] Run evaluation on JSON files
+echo   [2] Run built-in self-test checks
+echo   [B] Back to Custom Menu
+echo.
+set eval_mode=
+set /p eval_mode="Enter choice [1-2, B]: "
+
+if /i "!eval_mode!"=="B" goto custom_menu
+if "!eval_mode!"=="2" (
+    echo.
+    node scripts\eval_detection.ts --self-test
+    echo.
+    pause
+    goto custom_menu
+)
+if "!eval_mode!"=="1" (
+    echo.
+    set gt_path=
+    set /p gt_path="Enter Ground Truth JSON path: "
+    set pred_path=
+    set /p pred_path="Enter Prediction JSON path: "
+    set iou_val=
+    set /p iou_val="Enter IoU threshold [default: 0.5]: "
+    if "!iou_val!"=="" set iou_val=0.5
+    echo.
+    if not "!gt_path!"=="" if not "!pred_path!"=="" (
+        node scripts\eval_detection.ts --ground-truth "!gt_path!" --prediction "!pred_path!" --iou !iou_val!
+    ) else (
+        echo [!] Both Ground Truth and Prediction paths are required.
+    )
+    echo.
+    pause
+    goto custom_menu
+)
+
+echo.
+echo [!] Invalid selection.
 pause
-goto custom_menu
+goto custom_eval_detection
 
 :custom_build_normal
 cls

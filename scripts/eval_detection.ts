@@ -156,12 +156,14 @@ export function extractBoxes(data: any): Map<string, { name: string; boxes: Box[
   // Case 1: Koharu project with `pages` array
   if (Array.isArray(data.pages)) {
     for (const page of data.pages) {
-      const pageId = String(page.id || page.name || 'page')
-      const pageName = String(page.name || page.id || 'Page')
+      if (!page) continue
+      const pageId = String(page.id || page.label || page.name || 'page')
+      const pageName = String(page.label || page.name || page.id || 'Page')
       const boxes: Box[] = []
 
       if (Array.isArray(page.layers)) {
         for (const layer of page.layers) {
+          if (!layer) continue
           // Check for text layers
           if (layer.type === 'text' || layer.kind === 'text' || !layer.type) {
             const frame = layer.frame || (layer.geometry?.points ? pointsToBox(layer.geometry.points) : null)
@@ -172,7 +174,7 @@ export function extractBoxes(data: any): Map<string, { name: string; boxes: Box[
                 width: frame.width,
                 height: frame.height,
                 id: layer.id,
-                text: layer.text || layer.translation || undefined,
+                text: typeof layer.translation === 'string' ? layer.translation : (layer.translation?.text || layer.text || undefined),
               })
             }
           }
@@ -201,6 +203,7 @@ export function extractBoxes(data: any): Map<string, { name: string; boxes: Box[
   if (Array.isArray(data.layers)) {
     const boxes: Box[] = []
     for (const layer of data.layers) {
+      if (!layer) continue
       if (layer.type === 'text' || layer.kind === 'text' || !layer.type) {
         const frame = layer.frame || (layer.geometry?.points ? pointsToBox(layer.geometry.points) : null)
         if (frame && frame.width > 0 && frame.height > 0) {
@@ -210,7 +213,7 @@ export function extractBoxes(data: any): Map<string, { name: string; boxes: Box[
             width: frame.width,
             height: frame.height,
             id: layer.id,
-            text: layer.text,
+            text: typeof layer.translation === 'string' ? layer.translation : (layer.translation?.text || layer.text || undefined),
           })
         }
       }
@@ -257,9 +260,34 @@ export function runBenchmark(
   let totalGT = 0
   let totalPred = 0
 
+  // Check if any page IDs match between GT and Predictions
+  const hasMatchingIds = Array.from(gtPages.keys()).some((id) => predPages.has(id))
+
+  let alignedGtPages = gtPages
+  let alignedPredPages = predPages
+
+  // Fallback: match pages by page index if page IDs do not match between GT and Prediction projects
+  if (!hasMatchingIds && gtPages.size > 0 && predPages.size > 0) {
+    alignedPredPages = new Map<string, { name: string; boxes: Box[] }>()
+    const gtArray = Array.from(gtPages.entries())
+    const predArray = Array.from(predPages.entries())
+
+    const maxLen = Math.max(gtArray.length, predArray.length)
+    for (let i = 0; i < maxLen; i++) {
+      if (i < gtArray.length && i < predArray.length) {
+        const [gtId] = gtArray[i]!
+        const [, predVal] = predArray[i]!
+        alignedPredPages.set(gtId, predVal)
+      } else if (i < predArray.length) {
+        const [predId, predVal] = predArray[i]!
+        alignedPredPages.set(predId, predVal)
+      }
+    }
+  }
+
   // Evaluate each ground truth page
-  for (const [pageId, gt] of gtPages.entries()) {
-    const pred = predPages.get(pageId) || { name: gt.name, boxes: [] }
+  for (const [pageId, gt] of alignedGtPages.entries()) {
+    const pred = alignedPredPages.get(pageId) || { name: gt.name, boxes: [] }
     const res = evaluatePage(pageId, gt.name, gt.boxes, pred.boxes, iouThreshold)
     pages.push(res)
 
@@ -271,8 +299,8 @@ export function runBenchmark(
   }
 
   // Check predictions with no ground truth
-  for (const [pageId, pred] of predPages.entries()) {
-    if (!gtPages.has(pageId)) {
+  for (const [pageId, pred] of alignedPredPages.entries()) {
+    if (!alignedGtPages.has(pageId)) {
       const res = evaluatePage(pageId, pred.name, [], pred.boxes, iouThreshold)
       pages.push(res)
       totalPred += res.predictionCount
@@ -372,7 +400,7 @@ export function printReport(report: BenchmarkReport): void {
     for (const page of pagesWithMisses) {
       console.log(`  [${page.pageName}] ${page.missedBoxes.length} missed:`)
       for (const box of page.missedBoxes.slice(0, 5)) {
-        const textPreview = box.text ? ` "${box.text.slice(0, 25)}"` : ''
+        const textPreview = box.text ? ` "${String(box.text).slice(0, 25)}"` : ''
         console.log(`    - x:${Math.round(box.x)}, y:${Math.round(box.y)}, w:${Math.round(box.width)}, h:${Math.round(box.height)}${textPreview}`)
       }
       if (page.missedBoxes.length > 5) {
@@ -416,6 +444,53 @@ export function runSelfTest(): boolean {
   }
   if (pageRes.recall !== 0.5 || pageRes.precision !== 1.0) {
     throw new Error(`Self-test failed on metrics: recall=${pageRes.recall}, precision=${pageRes.precision}`)
+  }
+
+  // Test 5: Safe translation object extraction (EVAL-01)
+  const gtWithTranslation = {
+    pages: [
+      {
+        id: 'p-trans',
+        layers: [
+          {
+            type: 'text',
+            frame: { x: 0, y: 0, width: 50, height: 50 },
+            translation: { text: 'Translated text', language: 'en' },
+          },
+        ],
+      },
+    ],
+  }
+  const extractedTrans = extractBoxes(gtWithTranslation)
+  const transBox = extractedTrans.get('p-trans')?.boxes[0]
+  if (transBox?.text !== 'Translated text') {
+    throw new Error(`Self-test failed: expected text "Translated text", got "${transBox?.text}"`)
+  }
+
+  // Test 6: Fallback page matching by index when IDs do not match (EVAL-02)
+  const projectGt = {
+    pages: [
+      {
+        id: 'gt-uuid-1',
+        label: 'page-01.png',
+        layers: [{ type: 'text', frame: { x: 0, y: 0, width: 100, height: 100 } }],
+      },
+    ],
+  }
+  const projectPred = {
+    pages: [
+      {
+        id: 'pred-uuid-2',
+        label: 'page-01.png',
+        layers: [{ type: 'text', frame: { x: 0, y: 0, width: 100, height: 100 } }],
+      },
+    ],
+  }
+  const fallbackReport = runBenchmark(projectGt, projectPred, 0.5)
+  if (fallbackReport.totalTP !== 1 || fallbackReport.overallRecall !== 1.0) {
+    throw new Error(
+      `Self-test failed on fallback page matching: TP=${fallbackReport.totalTP}, Recall=${fallbackReport.overallRecall}`,
+    )
   }
 
   console.log('[Self-Test] All detection benchmark assertions passed successfully.\n')
@@ -463,3 +538,4 @@ if (gtPath && predPath) {
   console.log('To evaluate real data, run:')
   console.log('  node scripts/eval_detection.ts --ground-truth <gt.json> --prediction <pred.json> [--iou 0.5]')
 }
+

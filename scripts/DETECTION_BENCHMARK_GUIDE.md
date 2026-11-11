@@ -71,3 +71,4 @@ node scripts/eval_detection.ts --ground-truth path/to/gt.json --prediction path/
 - **Target Ideal Range**:
   - `text_threshold`: Typically between `0.35` and `0.45` for scanlations with diverse fonts.
   - `bubble_threshold`: Typically `0.40` to `0.55`.
+

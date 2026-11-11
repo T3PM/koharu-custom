@@ -18,7 +18,10 @@ export function layerChildren(layers: Layer[], parent: string): Layer[] {
 
 export function expandLayerSelection(layers: Layer[], selected: string[]): string[] {
   const result: string[] = []
+  const visited = new Set<string>()
   const visit = (id: string) => {
+    if (visited.has(id)) return
+    visited.add(id)
     const layer = layers.find((candidate) => candidate.id === id)
     if (!layer) return
     if (isGroupLayer(layer)) {
@@ -35,7 +38,10 @@ export function effectiveLayerVisibility(layers: Layer[], layer: Layer) {
   let visible = layer.visibility.visible
   let opacity = layer.visibility.opacity
   let parent = layer.parent
+  const visited = new Set<string>([layer.id])
   while (parent) {
+    if (visited.has(parent)) break
+    visited.add(parent)
     const group = layers.find((candidate) => candidate.id === parent)
     if (!group || !isGroupLayer(group)) break
     visible &&= group.visibility.visible

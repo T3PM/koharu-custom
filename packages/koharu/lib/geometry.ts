@@ -72,8 +72,11 @@ export function layerFrame(layer: Layer): Frame | null {
       ? layer.geometry?.points
       : null
   if (!points?.length || points.some((point) => !finite(point.x, point.y))) return null
-  if (layer.type === 'text' && layer.angle_degrees !== null) {
-    if (!finite(layer.angle_degrees)) return null
+  if (
+    layer.type === 'text' &&
+    typeof layer.angle_degrees === 'number' &&
+    Number.isFinite(layer.angle_degrees)
+  ) {
     const angle = (layer.angle_degrees * Math.PI) / 180
     const cos = Math.cos(angle)
     const sin = Math.sin(angle)
@@ -209,12 +212,14 @@ export function resizeFrame(
       heightAxis.y * direction.y * frame.height * 0.5,
   }
   const delta = { x: point.x - anchor.x, y: point.y - anchor.y }
-  const width = direction.x
-    ? Math.max(minimumSize, direction.x * dot(delta, widthAxis))
-    : frame.width
-  const height = direction.y
-    ? Math.max(minimumSize, direction.y * dot(delta, heightAxis))
-    : frame.height
+  const width = Math.max(
+    1e-6,
+    direction.x ? Math.max(minimumSize, direction.x * dot(delta, widthAxis)) : frame.width,
+  )
+  const height = Math.max(
+    1e-6,
+    direction.y ? Math.max(minimumSize, direction.y * dot(delta, heightAxis)) : frame.height,
+  )
   const nextCenter = {
     x:
       anchor.x +
