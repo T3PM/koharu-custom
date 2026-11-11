@@ -21,6 +21,8 @@ if /i "%~1"=="clean" goto custom_clean_build
 if /i "%~1"=="typecheck" goto custom_type_lint_only
 if /i "%~1"=="test" goto custom_run_tests
 if /i "%~1"=="dev" goto custom_dev_server
+if "%~1"=="10" goto custom_eval_detection
+if /i "%~1"=="eval" goto custom_eval_detection
 
 :main_menu
 cls
@@ -120,12 +122,14 @@ echo    [7] Build Koharu EXE Installer (Normal Path: .koharu)
 echo    [8] Build Koharu Custom EXE Installer (Custom Path: .koharu-custom)
 echo    [9] Build Both EXE Installers (Normal ^& Custom)
 echo.
+echo    [10] Run Detection Benchmark Evaluation (scripts/eval_detection.ts)
+echo.
 echo    [O] Open Output Folder (target\release\bundle\setup)
 echo    [B] Back to Main Menu
 echo.
 echo ============================================================
 set custom_choice=
-set /p custom_choice="Enter choice [1-9, O, B]: "
+set /p custom_choice="Enter choice [1-10, O, B]: "
 
 if /i "%custom_choice%"=="B" goto main_menu
 if /i "%custom_choice%"=="O" goto custom_open_dist
@@ -138,6 +142,7 @@ if "%custom_choice%"=="6" goto custom_dev_server
 if "%custom_choice%"=="7" goto custom_build_normal
 if "%custom_choice%"=="8" goto custom_build_custom
 if "%custom_choice%"=="9" goto custom_build_both
+if "%custom_choice%"=="10" goto custom_eval_detection
 
 echo.
 echo [!] Invalid selection.
@@ -254,6 +259,16 @@ call :ensure_workspace_links
 echo Starting Next.js development server on http://localhost:3000 ...
 cd packages\koharu
 node ..\..\node_modules\next\dist\bin\next dev --port 3000
+pause
+goto custom_menu
+
+:custom_eval_detection
+cls
+echo ============================================================
+echo          RUNNING DETECTION BENCHMARK EVALUATION
+echo ============================================================
+node scripts\eval_detection.ts %2 %3 %4 %5 %6
+echo.
 pause
 goto custom_menu
 
