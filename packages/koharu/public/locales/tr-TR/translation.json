@@ -784,7 +784,10 @@
     "taggingDesc": "Prefix dialogue with [Speaker: Name] tag in prompt",
     "autoGuessSpeakers": "Auto-detect Dialogue Speakers",
     "autoGuessDesc": "Infer speech bubble speakers from character glossary",
-    "autoSaved": "Settings saved automatically."
+    "autoSaved": "Settings saved automatically.",
+    "scanNoSourceText": "Kullanılabilir OCR metni yok. Sözlüğü taramadan önce OCR çalıştırın.",
+    "scanNoTermsFound": "{{sourceTextCount}} OCR metin kaydı tarandı. Sözlük terimi tespit edilmedi.",
+    "scanUpdated": "{{sourceTextCount}} OCR metin kaydı tarandı: {{candidateOccurrenceCount}} eşleşmeden {{distinctTermCount}} terim tespit edildi. {{addedEntryCount}} yeni eklendi; {{matchedEntryCount}} mevcut eşleşti."
   },
   "trash": {
     "title": "Project Trash & History",

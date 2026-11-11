@@ -784,7 +784,10 @@
     "taggingDesc": "Prefix dialogue with [Speaker: Name] tag in prompt",
     "autoGuessSpeakers": "Auto-detect Dialogue Speakers",
     "autoGuessDesc": "Infer speech bubble speakers from character glossary",
-    "autoSaved": "Settings saved automatically."
+    "autoSaved": "Settings saved automatically.",
+    "scanNoSourceText": "利用可能なOCRテキストがありません。用語集をスキャンする前にOCRを実行してください。",
+    "scanNoTermsFound": "{{sourceTextCount}} 件のOCRテキストをスキャンしました。用語集の用語は検出されませんでした。",
+    "scanUpdated": "{{sourceTextCount}} 件のOCRテキストをスキャンしました：{{candidateOccurrenceCount}} 件の一致から {{distinctTermCount}} 語を検出。新規追加 {{addedEntryCount}} 件、既存一致 {{matchedEntryCount}} 件。"
   },
   "trash": {
     "title": "Project Trash & History",

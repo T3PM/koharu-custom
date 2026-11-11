@@ -784,7 +784,10 @@
     "taggingDesc": "Prefix dialogue with [Speaker: Name] tag in prompt",
     "autoGuessSpeakers": "Auto-detect Dialogue Speakers",
     "autoGuessDesc": "Infer speech bubble speakers from character glossary",
-    "autoSaved": "Settings saved automatically."
+    "autoSaved": "Settings saved automatically.",
+    "scanNoSourceText": "사용 가능한 OCR 텍스트가 없습니다. 용어집을 스캔하기 전에 OCR을 실행하십시오.",
+    "scanNoTermsFound": "{{sourceTextCount}}개의 OCR 텍스트 기록을 스캔했습니다. 감지된 용어집 항목이 없습니다.",
+    "scanUpdated": "{{sourceTextCount}}개의 OCR 텍스트 기록 스캔 완료: {{candidateOccurrenceCount}}개 일치에서 {{distinctTermCount}}개 용어 감지. 신규 추가 {{addedEntryCount}}개, 기존 일치 {{matchedEntryCount}}개."
   },
   "trash": {
     "title": "Project Trash & History",

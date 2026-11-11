@@ -784,7 +784,10 @@
     "taggingDesc": "Prefix dialogue with [Speaker: Name] tag in prompt",
     "autoGuessSpeakers": "Auto-detect Dialogue Speakers",
     "autoGuessDesc": "Infer speech bubble speakers from character glossary",
-    "autoSaved": "Settings saved automatically."
+    "autoSaved": "Settings saved automatically.",
+    "scanNoSourceText": "Nenhum texto de OCR disponível. Execute o OCR antes de escanear o glossário.",
+    "scanNoTermsFound": "{{sourceTextCount}} registros de texto OCR escaneados. Nenhum termo do glossário detectado.",
+    "scanUpdated": "{{sourceTextCount}} registros de texto OCR escaneados: {{distinctTermCount}} termos a partir de {{candidateOccurrenceCount}} correspondências. Adicionados {{addedEntryCount}}; correspondidos {{matchedEntryCount}} existentes."
   },
   "trash": {
     "title": "Project Trash & History",
