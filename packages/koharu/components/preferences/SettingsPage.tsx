@@ -9,6 +9,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  Sparkles,
   Sun,
   Type,
 } from 'lucide-react'
@@ -47,6 +48,7 @@ import {
 } from '@koharu/ui/components/select'
 import { Slider } from '@koharu/ui/components/slider'
 import { Switch } from '@koharu/ui/components/switch'
+import { cn } from '@koharu/ui/lib/utils'
 
 const tabs = [
   ['appearance', Palette],
@@ -165,7 +167,7 @@ export function SettingsPage() {
 
   return (
     <section className='settings-page flex min-h-0 flex-1 bg-[var(--surface-sidebar)] text-foreground'>
-      <nav className='flex w-64 shrink-0 flex-col bg-[var(--surface-sidebar)] px-3 py-4'>
+      <nav className='glass-surface flex w-64 shrink-0 flex-col bg-[var(--surface-sidebar)] px-3 py-4'>
         <Button
           type='button'
           variant='ghost'
@@ -390,8 +392,93 @@ function AppearancePreferences() {
             </span>
           </div>
         </PreferenceRow>
+
+        <GlassPreviewCard
+          enabled={glassSettings.enabled}
+          blur={glassSettings.blur}
+          opacity={glassSettings.opacity}
+        />
       </PreferenceSection>
     </PreferencePage>
+  )
+}
+
+function GlassPreviewCard({
+  enabled,
+  blur,
+  opacity,
+}: {
+  enabled: boolean
+  blur: number
+  opacity: number
+}) {
+  const { t } = useTranslation()
+  const opacityPercent = opacity <= 1 ? Math.round(opacity * 100) : Math.round(opacity)
+
+  return (
+    <div className='relative mt-5 overflow-hidden rounded-2xl border border-border/70 p-5 shadow-sm'>
+      {/* Background artwork & vibrant shapes to showcase frosted blur */}
+      <div className='absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-indigo-500/20 via-pink-500/20 to-amber-500/20 dark:from-indigo-950/40 dark:via-pink-950/30 dark:to-amber-950/30'>
+        <div className='absolute -top-6 -left-6 size-28 rounded-full bg-primary/40 blur-lg dark:bg-primary/50' />
+        <div className='absolute top-1/2 -right-4 size-32 rounded-full bg-blue-500/35 blur-xl dark:bg-blue-600/40' />
+        <div className='absolute -bottom-6 left-1/3 size-36 rounded-full bg-purple-500/30 blur-xl dark:bg-purple-600/35' />
+        {/* Sample manga typography behind the glass to verify visual blur */}
+        <div className='absolute inset-0 flex items-center justify-between px-6 opacity-30 select-none'>
+          <span className='font-serif text-4xl font-black text-foreground/40'>コマ</span>
+          <span className='font-serif text-5xl font-black text-foreground/30'>セリフ</span>
+          <span className='font-serif text-4xl font-black text-foreground/40'>翻訳</span>
+        </div>
+      </div>
+
+      {/* The Floating Frosted Glass Card */}
+      <div
+        className={cn(
+          'relative rounded-xl border p-4 transition-all duration-200',
+          enabled ? 'glass-surface shadow-lg' : 'bg-background/90 border-border/80',
+        )}
+        style={{
+          backdropFilter: enabled ? `blur(${blur}px) saturate(180%)` : 'none',
+          WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(180%)` : 'none',
+          backgroundColor: enabled
+            ? `color-mix(in srgb, var(--surface-panel) ${opacityPercent}%, transparent)`
+            : undefined,
+          borderColor: enabled ? 'var(--glass-border)' : undefined,
+          boxShadow: enabled
+            ? '0 8px 32px 0 rgba(0, 0, 0, 0.12), inset 0 1px 0 0 rgba(255, 255, 255, 0.2)'
+            : undefined,
+        }}
+      >
+        <div className='flex items-center justify-between gap-4'>
+          <div className='flex items-center gap-3'>
+            <div className='flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary'>
+              <Sparkles className='size-5' />
+            </div>
+            <div>
+              <p className='text-[13px] font-semibold tracking-[-0.01em] text-foreground'>
+                {t('settings.appearance.glassPreviewTitle', 'Frosted Glass Surface')}
+              </p>
+              <p className='text-[11px] text-muted-foreground'>
+                {enabled
+                  ? `${blur}px blur • ${opacityPercent}% opacity • Real-time Acrylic Diffusion`
+                  : t('settings.appearance.glassPreviewDisabled', 'Enable Acrylic Glass Theme above to activate.')}
+              </p>
+            </div>
+          </div>
+          <div className='shrink-0'>
+            <span
+              className={cn(
+                'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium tracking-wide uppercase',
+                enabled
+                  ? 'border border-primary/30 bg-primary/20 text-primary'
+                  : 'bg-muted text-muted-foreground',
+              )}
+            >
+              {enabled ? 'Active Glass' : 'Disabled'}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 
