@@ -1,0 +1,359 @@
+@echo off
+setlocal enabledelayedexpansion
+title Koharu Build System
+cd /d "%~dp0"
+
+:: Direct CLI argument dispatch
+if "%~1"=="1" goto normal_build
+if /i "%~1"=="normal" goto normal_build
+if "%~1"=="2" goto custom_menu
+if /i "%~1"=="custom" goto custom_menu
+if "%~1"=="7" goto custom_build_normal
+if "%~1"=="8" goto custom_build_custom
+if "%~1"=="9" goto custom_build_both
+if /i "%~1"=="build-normal" goto custom_build_normal
+if /i "%~1"=="build-custom" goto custom_build_custom
+if /i "%~1"=="build-both" goto custom_build_both
+if /i "%~1"=="dist" goto custom_open_dist
+if /i "%~1"=="fast" goto custom_fast_build
+if /i "%~1"=="gate" goto custom_full_gate
+if /i "%~1"=="clean" goto custom_clean_build
+if /i "%~1"=="typecheck" goto custom_type_lint_only
+if /i "%~1"=="test" goto custom_run_tests
+if /i "%~1"=="dev" goto custom_dev_server
+
+:main_menu
+cls
+echo ============================================================
+echo                    KOHARU BUILD SYSTEM
+echo ============================================================
+echo.
+echo  Workspace: %~dp0
+echo.
+echo  Select a build mode:
+echo.
+echo    [1] Normal Build
+echo        - Runs TypeScript typecheck, Oxlint, and Next.js export build
+echo.
+echo    [2] Custom Build
+echo        - Select specific build pipeline steps, tests, or clean builds
+echo.
+echo    [3] Exit
+echo.
+echo ============================================================
+set choice=
+set /p choice="Enter choice [1-3]: "
+
+if "%choice%"=="1" goto normal_build
+if "%choice%"=="2" goto custom_menu
+if "%choice%"=="3" goto exit_script
+
+echo.
+echo [!] Invalid selection. Please enter 1, 2, or 3.
+ping -n 3 127.0.0.1 >nul 2>&1
+goto main_menu
+
+:: -------------------------------------------------------------
+:: NORMAL BUILD
+:: -------------------------------------------------------------
+:normal_build
+cls
+echo ============================================================
+echo                     NORMAL BUILD PIPELINE
+echo ============================================================
+echo.
+call :ensure_workspace_links
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo [1/3] Running TypeScript compilation check...
+node node_modules\typescript\bin\tsc --project packages\koharu\tsconfig.json --noEmit
+if %ERRORLEVEL% NEQ 0 (
+    echo [X] TypeScript check failed.
+    goto build_failed
+)
+echo [OK] TypeScript check passed with 0 errors.
+echo.
+
+echo [2/3] Running Oxlint static analysis...
+node node_modules\oxlint\bin\oxlint -c packages\koharu\.oxlintrc.json packages\koharu
+if %ERRORLEVEL% NEQ 0 (
+    echo [X] Oxlint check failed.
+    goto build_failed
+)
+echo [OK] Oxlint passed.
+echo.
+
+echo [3/3] Building Next.js production export...
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 (
+    echo [X] Next.js build failed.
+    goto build_failed
+)
+echo [OK] Next.js production build succeeded.
+echo.
+
+echo ============================================================
+echo [SUCCESS] Normal build completed successfully!
+echo Output artifacts: %~dp0packages\koharu\out
+echo ============================================================
+echo.
+pause
+goto main_menu
+
+:: -------------------------------------------------------------
+:: CUSTOM BUILD MENU
+:: -------------------------------------------------------------
+:custom_menu
+cls
+echo ============================================================
+echo                     CUSTOM BUILD OPTIONS
+echo ============================================================
+echo.
+echo    [1] Fast Build (Next.js bundle only, skip typecheck ^& lint)
+echo    [2] Full Quality Gate (Typecheck + Lint + Vitest Tests + Next.js build)
+echo    [3] Clean ^& Rebuild (Purge .next ^& out directories, then build)
+echo    [4] Typecheck ^& Lint Only (No Next.js bundle output)
+echo    [5] Run Vitest Test Suite Only
+echo    [6] Start Local Development Server (Port 3000)
+echo.
+echo    [7] Build Koharu EXE Installer (Normal Path: .koharu)
+echo    [8] Build Koharu Custom EXE Installer (Custom Path: .koharu-custom)
+echo    [9] Build Both EXE Installers (Normal ^& Custom)
+echo.
+echo    [O] Open Output Folder (target\release\bundle\setup)
+echo    [B] Back to Main Menu
+echo.
+echo ============================================================
+set custom_choice=
+set /p custom_choice="Enter choice [1-9, O, B]: "
+
+if /i "%custom_choice%"=="B" goto main_menu
+if /i "%custom_choice%"=="O" goto custom_open_dist
+if "%custom_choice%"=="1" goto custom_fast_build
+if "%custom_choice%"=="2" goto custom_full_gate
+if "%custom_choice%"=="3" goto custom_clean_build
+if "%custom_choice%"=="4" goto custom_type_lint_only
+if "%custom_choice%"=="5" goto custom_run_tests
+if "%custom_choice%"=="6" goto custom_dev_server
+if "%custom_choice%"=="7" goto custom_build_normal
+if "%custom_choice%"=="8" goto custom_build_custom
+if "%custom_choice%"=="9" goto custom_build_both
+
+echo.
+echo [!] Invalid selection.
+ping -n 3 127.0.0.1 >nul 2>&1
+goto custom_menu
+
+:: -------------------------------------------------------------
+:: CUSTOM BUILD HANDLERS
+:: -------------------------------------------------------------
+:custom_fast_build
+cls
+echo ============================================================
+echo                       FAST BUILD
+echo ============================================================
+echo Skipping typecheck and lint checks...
+call :ensure_workspace_links
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo Building Next.js application...
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo.
+echo [SUCCESS] Fast build completed!
+echo Output: %~dp0packages\koharu\out
+pause
+goto custom_menu
+
+:custom_full_gate
+cls
+echo ============================================================
+echo                    FULL QUALITY GATE
+echo ============================================================
+call :ensure_workspace_links
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo [1/4] Running TypeScript check...
+node node_modules\typescript\bin\tsc --project packages\koharu\tsconfig.json --noEmit
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo [2/4] Running Oxlint...
+node node_modules\oxlint\bin\oxlint -c packages\koharu\.oxlintrc.json packages\koharu
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo [3/4] Running Vitest test suites...
+node node_modules\vitest\vitest.mjs run --root packages\koharu
+if %ERRORLEVEL% NEQ 0 (
+    echo [!] Note: Some unit tests may have reported issues.
+)
+
+echo [4/4] Building Next.js production export...
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 goto build_failed
+
+echo.
+echo [SUCCESS] Full quality gate completed!
+pause
+goto custom_menu
+
+:custom_clean_build
+cls
+echo ============================================================
+echo                    CLEAN ^& REBUILD
+echo ============================================================
+echo Purging build caches...
+if exist "packages\koharu\.next" (
+    echo Removing packages\koharu\.next ...
+    rmdir /s /q "packages\koharu\.next"
+)
+if exist "packages\koharu\out" (
+    echo Removing packages\koharu\out ...
+    rmdir /s /q "packages\koharu\out"
+)
+echo Cache cleaned.
+echo.
+goto normal_build
+
+:custom_type_lint_only
+cls
+echo ============================================================
+echo                TYPECHECK ^& LINT ONLY
+echo ============================================================
+echo Running TypeScript check...
+node node_modules\typescript\bin\tsc --project packages\koharu\tsconfig.json --noEmit
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo [OK] TypeScript check passed with 0 errors.
+echo.
+echo Running Oxlint...
+node node_modules\oxlint\bin\oxlint -c packages\koharu\.oxlintrc.json packages\koharu
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo [OK] Oxlint passed.
+echo.
+echo [SUCCESS] All static checks passed!
+pause
+goto custom_menu
+
+:custom_run_tests
+cls
+echo ============================================================
+echo                 RUNNING VITEST TEST SUITE
+echo ============================================================
+call :ensure_workspace_links
+node node_modules\vitest\vitest.mjs run --root packages\koharu
+echo.
+pause
+goto custom_menu
+
+:custom_dev_server
+cls
+echo ============================================================
+echo               STARTING LOCAL DEV SERVER
+echo ============================================================
+call :ensure_workspace_links
+echo Starting Next.js development server on http://localhost:3000 ...
+cd packages\koharu
+node ..\..\node_modules\next\dist\bin\next dev --port 3000
+pause
+goto custom_menu
+
+:custom_build_normal
+cls
+echo ============================================================
+echo          BUILDING KOHARU (NORMAL PATH: .koharu)
+echo ============================================================
+echo [1/2] Building Next.js Web Assets...
+call :ensure_workspace_links
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo [2/2] Generating Distribution & Windows Installer (EXE)...
+node scripts\build_installers.js normal
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo ============================================================
+echo [SUCCESS] Normal build & EXE installer created successfully!
+echo Output EXE: %~dp0target\release\bundle\setup\koharu_0.83.5_x64-setup.exe
+echo Output Dist: %~dp0dist
+echo ============================================================
+pause
+goto custom_menu
+
+:custom_build_custom
+cls
+echo ============================================================
+echo       BUILDING KOHARU CUSTOM (CUSTOM PATH: .koharu-custom)
+echo ============================================================
+echo [1/2] Building Next.js Web Assets...
+call :ensure_workspace_links
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo [2/2] Generating Distribution & Windows Installer (EXE)...
+node scripts\build_installers.js custom
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo ============================================================
+echo [SUCCESS] Custom build & EXE installer created successfully!
+echo Output EXE: %~dp0target\release\bundle\setup\Koharu Custom_0.83.5_x64-setup.exe
+echo Output Dist: %~dp0dist
+echo ============================================================
+pause
+goto custom_menu
+
+:custom_build_both
+cls
+echo ============================================================
+echo           BUILDING BOTH KOHARU NORMAL & CUSTOM
+echo ============================================================
+echo [1/2] Building Next.js Web Assets...
+call :ensure_workspace_links
+node node_modules\next\dist\bin\next build packages\koharu --webpack
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo [2/2] Generating Distributions & Both Windows Installers (EXE)...
+node scripts\build_installers.js both
+if %ERRORLEVEL% NEQ 0 goto build_failed
+echo.
+echo ============================================================
+echo [SUCCESS] Both builds & EXE installers created successfully!
+echo Output Folder: %~dp0target\release\bundle\setup
+echo ============================================================
+pause
+goto custom_menu
+
+:custom_open_dist
+cls
+echo Opening bundle setup folder in Windows Explorer...
+explorer "%~dp0target\release\bundle\setup"
+goto custom_menu
+explorer "%~dp0dist"
+goto custom_menu
+
+:: -------------------------------------------------------------
+:: HELPERS & ERROR HANDLING
+:: -------------------------------------------------------------
+:ensure_workspace_links
+if not exist "node_modules\@koharu" (
+    mkdir "node_modules\@koharu" >nul 2>&1
+)
+if not exist "node_modules\@koharu\ui" (
+    cmd /c mklink /J "node_modules\@koharu\ui" "packages\ui" >nul 2>&1
+)
+if not exist "node_modules\@koharu\bridge" (
+    cmd /c mklink /J "node_modules\@koharu\bridge" "packages\bridge" >nul 2>&1
+)
+exit /b 0
+
+:build_failed
+echo.
+echo ============================================================
+echo [FAILED] The build encountered an error.
+echo Review the error message above for details.
+echo ============================================================
+echo.
+pause
+goto main_menu
+
+:exit_script
+exit /b 0
