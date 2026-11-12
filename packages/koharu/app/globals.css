@@ -121,6 +121,7 @@ html[data-glass='true']:not(.dark) {
 }
 
 html.dark:root[data-glass='true'] {
+  --workspace-background-rgb: 13 10 26;
   --glass-border: rgb(255 255 255 / 0.14);
   --glass-specular: rgb(255 255 255 / 0.12);
   --glass-edge: rgb(255 255 255 / 0.08);
@@ -220,6 +221,15 @@ html.dark:root[data-glass='true'] {
 
   /* Keep CanvasCommandBar and StatusBar on frosted aurora even while an opaque canvas page is open */
   [data-glass='true'] main:has([data-testid='webgpu-canvas']):not(.koharu-aurora-canvas) {
+    background-color: transparent;
+  }
+
+  [data-glass='true'] div[tabindex='0']:has(> canvas[data-testid='webgpu-canvas']) {
+    background-color: transparent;
+  }
+
+  [data-glass='true'] [data-panel] > div,
+  [data-glass='true'] [data-slot='resizable-panel'] > div {
     background-color: transparent;
   }
 

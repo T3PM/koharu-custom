@@ -108,6 +108,12 @@ const injectionScript = `
       --surface-floating: var(--glass-floating-bg);
     }
 
+    .dark[data-glass='true'],
+    :root.dark[data-glass='true'],
+    :root[data-glass='true'] .dark {
+      --workspace-background-rgb: 13 10 26 !important;
+    }
+
     /* Root app wrapper (KoharuApp & StartupSplash): keep transparent so #koharu-aurora-bg shines behind all views,
        while establishing z-index: 1 above #koharu-aurora-bg (z-index: 0) and below BaseUI portals (z-index: 50). */
     :root[data-glass='true'] div.h-screen.w-screen {
@@ -142,8 +148,10 @@ const injectionScript = `
       border-color: var(--glass-hairline) !important;
     }
 
-    /* Editor sidebars (PageRail & RightSidebar) + Settings nav: clear outer ResizablePanel wrapper first so
+    /* Editor sidebars (PageRail & RightSidebar) + Settings nav: clear outer ResizablePanel wrapper and inner wrapper div first so
        #inspector's bg-[var(--surface-panel)] does not paint opaque black behind RightSidebar <aside>. */
+    :root[data-glass='true'] [data-panel] > div,
+    :root[data-glass='true'] [data-slot="resizable-panel"] > div,
     :root[data-glass='true'] [data-slot="resizable-panel"][class*="surface-panel"] {
       background-color: transparent !important;
       backdrop-filter: none !important;
@@ -151,6 +159,9 @@ const injectionScript = `
       border-color: var(--glass-hairline) !important;
     }
 
+    :root[data-glass='true'] [data-panel][id="pages"] aside,
+    :root[data-glass='true'] [data-panel][id="inspector"] aside:not(aside aside),
+    :root[data-glass='true'] [data-slot="resizable-panel"] aside:not(aside aside),
     :root[data-glass='true'] [data-slot="resizable-panel"] > aside,
     :root[data-glass='true'] .settings-page > nav {
       background-color: var(--glass-panel-bg) !important;
@@ -231,14 +242,19 @@ const injectionScript = `
       background-color: transparent !important;
     }
 
-    /* Empty CanvasWorkspace (!page) -- locale-independent :has(...) detection on <canvas> + empty placeholder overlay.
-       Makes <main> transparent so CommandBar & StatusBar frost directly over the aurora, hides uninitialized WebGPU
-       <canvas>, and applies sheer frosted backdrop to the center stage. Automatically restores 100% opaque canvas
-       once a page is opened and the empty placeholder div unmounts! */
-    :root[data-glass='true'] main:has(> div > div[tabindex="0"] > canvas[data-testid="webgpu-canvas"]):has(> div > div[tabindex="0"] > div.pointer-events-none.inset-0.grid.place-items-center) {
+    /* CanvasWorkspace <main> and canvas surface:
+       Make <main> transparent at all times so CommandBar & ToolBar frost directly over the aurora.
+       When no page is loaded (!page), show the frosted placeholder backdrop on the canvas surface.
+       When a page is loaded, keep <main> and surface transparent so the WebGPU canvas seamlessly
+       matches --workspace-background-rgb (#0d0a1a). */
+    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]) {
       background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
+    }
+
+    :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]) {
+      background-color: transparent !important;
     }
 
     :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]):has(> div.pointer-events-none.inset-0.grid.place-items-center) {
@@ -648,6 +664,12 @@ const injectionScript = `
     root.style.setProperty('--aurora-dur-2', (24 / speed).toFixed(2) + 's');
     root.style.setProperty('--aurora-dur-3', (28 / speed).toFixed(2) + 's');
     root.style.setProperty('--aurora-dur-4', (32 / speed).toFixed(2) + 's');
+    if (s.enabled) {
+      const isDark = root.classList.contains('dark') || (document.body && document.body.classList.contains('dark'));
+      root.style.setProperty('--workspace-background-rgb', isDark ? '13 10 26' : '243 239 250');
+    } else {
+      root.style.removeProperty('--workspace-background-rgb');
+    }
     syncAuroraContainer(s);
     syncInjectedPreview(s);
   }
