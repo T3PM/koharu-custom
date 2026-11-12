@@ -229,4 +229,51 @@ describe('SettingsPage - Appearance Glass Controls', () => {
 
     expect(screen.getByText('24px blur • 65% opacity • Aurora 1.6x (45%)')).toBeInTheDocument()
   })
+
+  it('renders SettingsPage aurora canvas shell and updates all 4 GlassPreviewCard aurora orbs & mini-canvas frost reactively', () => {
+    const { container } = render(
+      <ThemeProvider attribute='class'>
+        <SettingsPage />
+      </ThemeProvider>,
+    )
+
+    const section = container.querySelector<HTMLElement>('section.settings-page')
+    const nav = container.querySelector<HTMLElement>('section.settings-page > nav')
+    const main = container.querySelector<HTMLElement>('section.settings-page > main')
+    expect(section).toHaveClass('bg-transparent')
+    expect(nav).toHaveClass('glass-surface')
+    expect(main).toHaveClass('koharu-aurora-canvas')
+
+    // All 4 aurora drift animations run inside GlassPreviewCard at default 1.0x speed
+    const previewRoot = container.querySelector<HTMLElement>('.bg-\\[\\#f3effa\\]')
+    expect(previewRoot).not.toBeNull()
+    const animatedOrbs = Array.from(previewRoot!.querySelectorAll<HTMLElement>('[style*="animation"]'))
+    expect(animatedOrbs).toHaveLength(4)
+    expect(animatedOrbs[0]!.style.animation).toContain('koharu-aurora-drift-1 18s')
+    expect(animatedOrbs[1]!.style.animation).toContain('koharu-aurora-drift-2 22s')
+    expect(animatedOrbs[2]!.style.animation).toContain('koharu-aurora-drift-3 26s')
+    expect(animatedOrbs[3]!.style.animation).toContain('koharu-aurora-drift-4 24s')
+
+    // Mini TitleBar uses scaled frosted panel blur & opacity; mini canvas stage uses 0.7x blur
+    const miniTitleBar = previewRoot!.querySelector<HTMLElement>('[style*="saturate(170%)"]')
+    expect(miniTitleBar).not.toBeNull()
+    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(170%)')
+    const miniCanvas = previewRoot!.querySelector<HTMLElement>('[style*="saturate(165%)"]')
+    expect(miniCanvas).not.toBeNull()
+    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(165%)')
+
+    // Toggling animatedAurora off stops orb drift while preserving frosted panels
+    fireEvent.click(screen.getByRole('switch', { name: 'Animated Aurora Background' }))
+    for (const orb of animatedOrbs) {
+      expect(orb.style.animation).toBe('none')
+    }
+    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(170%)')
+    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(165%)')
+
+    // Toggling Acrylic Glass off switches shell back to opaque surface-sidebar and clears frost
+    fireEvent.click(screen.getByRole('switch', { name: 'Acrylic Glass Theme' }))
+    expect(section).toHaveClass('bg-[var(--surface-sidebar)]')
+    expect(miniTitleBar!.style.backdropFilter).toBe('none')
+    expect(previewRoot!.querySelector('[style*="saturate(165%)"]')).toBeNull()
+  })
 })

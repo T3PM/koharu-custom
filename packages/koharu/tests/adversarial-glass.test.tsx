@@ -1,4 +1,6 @@
 import { act, render } from '@testing-library/react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GlassSynchronizer } from '@/components/app/GlassSynchronizer'
@@ -651,6 +653,103 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         expect(stored.auroraSpeed).toBe(auroraSpeed)
         expect(stored.auroraIntensity).toBe(auroraIntensity)
       }
+    })
+  })
+
+  describe('6. Additive Spicetify Frosted-Aurora CSS & De-Stacking Rules', () => {
+    const cssPath = path.resolve(__dirname, '../app/globals.css')
+    const cssContent = fs.readFileSync(cssPath, 'utf-8')
+
+    it('defines higher-specificity light and dark frosted-aurora token overrides without touching --surface-canvas', () => {
+      const lightMatch = cssContent.match(/html\[data-glass=['"]true['"]\]:not\(\.dark\)\s*\{([^}]*)\}/s)
+      expect(lightMatch).not.toBeNull()
+      const lightBlock = lightMatch![1]
+      expect(lightBlock).toContain(
+        '--surface-titlebar: color-mix(in srgb, rgb(255 250 255) calc(var(--glass-opacity) * 68%), transparent);',
+      )
+      expect(lightBlock).toContain(
+        '--surface-panel: color-mix(in srgb, rgb(255 253 255) calc(var(--glass-opacity) * 72%), transparent);',
+      )
+      expect(lightBlock).not.toContain('--surface-canvas')
+
+      const darkMatch = cssContent.match(/html\.dark:root\[data-glass=['"]true['"]\]\s*\{([^}]*)\}/s)
+      expect(darkMatch).not.toBeNull()
+      const darkBlock = darkMatch![1]
+      expect(darkBlock).toContain(
+        '--surface-titlebar: color-mix(in srgb, rgb(22 19 36) calc(var(--glass-opacity) * 46%), transparent);',
+      )
+      expect(darkBlock).toContain(
+        '--surface-toolbar: color-mix(in srgb, rgb(18 16 30) calc(var(--glass-opacity) * 44%), transparent);',
+      )
+      expect(darkBlock).toContain(
+        '--surface-panel: color-mix(in srgb, rgb(20 18 32) calc(var(--glass-opacity) * 50%), transparent);',
+      )
+      expect(darkBlock).toContain(
+        '--surface-floating: color-mix(in srgb, rgb(26 23 42) calc(var(--glass-opacity) * 56%), transparent);',
+      )
+      expect(darkBlock).toContain('--muted-foreground: #c0bdd4;')
+      expect(darkBlock).not.toContain('--surface-canvas')
+    })
+
+    it('applies saturate(170%) frost to CanvasCommandBar and prevents nested glass/aside alpha compounding', () => {
+      const commandBarMatch = cssContent.match(
+        /\[data-glass=['"]true['"]\]\s+:is\(\.glass-surface,\s*main\s*>\s*header\[class\*=['"]surface-toolbar['"]\]\)\s*\{([^}]*)\}/s,
+      )
+      expect(commandBarMatch).not.toBeNull()
+      expect(commandBarMatch![1]).toContain('backdrop-filter: blur(var(--glass-blur)) saturate(170%);')
+      expect(commandBarMatch![1]).toContain('-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);')
+
+      const nestedAsideMatch = cssContent.match(/\[data-glass=['"]true['"]\]\s+aside\s+aside\s*\{([^}]*)\}/s)
+      expect(nestedAsideMatch).not.toBeNull()
+      expect(nestedAsideMatch![1]).toContain('backdrop-filter: none;')
+      expect(nestedAsideMatch![1]).toContain('box-shadow: none;')
+
+      const nestedGlassMatch = cssContent.match(
+        /\[data-glass=['"]true['"]\]\s+\.glass-surface\s+\.glass-surface\s*\{([^}]*)\}/s,
+      )
+      expect(nestedGlassMatch).not.toBeNull()
+      expect(nestedGlassMatch![1]).toContain('backdrop-filter: none;')
+      expect(nestedGlassMatch![1]).toContain('box-shadow: none;')
+    })
+
+    it('keeps empty .koharu-aurora-canvas sheer while keeping loaded WebGPU main container transparent without blurring artwork', () => {
+      const lightCanvasMatch = cssContent.match(/\[data-glass=['"]true['"]\]\s+\.koharu-aurora-canvas\s*\{([^}]*)\}/s)
+      expect(lightCanvasMatch).not.toBeNull()
+      expect(lightCanvasMatch![1]).toContain(
+        'background-color: color-mix(in srgb, rgb(255 253 255) calc(var(--glass-opacity) * 52%), transparent);',
+      )
+
+      const darkCanvasMatch = cssContent.match(/\.dark\[data-glass=['"]true['"]\]\s+\.koharu-aurora-canvas\s*\{([^}]*)\}/s)
+      expect(darkCanvasMatch).not.toBeNull()
+      expect(darkCanvasMatch![1]).toContain(
+        'background-color: color-mix(in srgb, rgb(18 16 30) calc(var(--glass-opacity) * 28%), transparent);',
+      )
+      expect(darkCanvasMatch![1]).toContain(
+        'backdrop-filter: blur(calc(var(--glass-blur) * 0.7)) saturate(165%);',
+      )
+
+      const loadedCanvasMainMatch = cssContent.match(
+        /\[data-glass=['"]true['"]\]\s+main:has\(\[data-testid=['"]webgpu-canvas['"]\]\):not\(\.koharu-aurora-canvas\)\s*\{([^}]*)\}/s,
+      )
+      expect(loadedCanvasMainMatch).not.toBeNull()
+      expect(loadedCanvasMainMatch![1]).toContain('background-color: transparent;')
+    })
+
+    it('defines koharu-aurora-orb-4 animation, pause under [data-aurora="false"], and reduced-motion override for all 4 orbs', () => {
+      expect(cssContent).toMatch(/\.koharu-aurora-orb-4\s*\{[^}]*koharu-aurora-drift-4/s)
+      expect(cssContent).toMatch(/@keyframes\s+koharu-aurora-drift-4\s*\{/s)
+
+      const pausedOrbsMatch = cssContent.match(
+        /\[data-aurora=['"]false['"]\]\s+\.koharu-aurora-orb-1[\s\S]*?\.koharu-aurora-orb-4\s*\{([^}]*)\}/,
+      )
+      expect(pausedOrbsMatch).not.toBeNull()
+      expect(pausedOrbsMatch![1]).toContain('animation-play-state: paused;')
+
+      const reducedMotionMatch = cssContent.match(
+        /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.koharu-aurora-orb-1[\s\S]*?\.koharu-aurora-orb-4\s*\{([^}]*)\}/,
+      )
+      expect(reducedMotionMatch).not.toBeNull()
+      expect(reducedMotionMatch![1]).toContain('animation: none !important;')
     })
   })
 })

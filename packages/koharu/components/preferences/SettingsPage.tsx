@@ -535,11 +535,12 @@ function GlassPreviewCard({
     auroraIntensity <= 1 ? Math.round(auroraIntensity * 100) : Math.round(auroraIntensity)
   const safeSpeed = Math.max(0.25, auroraSpeed)
   const auroraActive = enabled && animatedAurora
+  const previewPanelPercent = Math.round(opacityPercent * 0.56)
   const frostedStyle = {
-    backdropFilter: enabled ? `blur(${blur}px) saturate(160%)` : 'none',
-    WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(160%)` : 'none',
+    backdropFilter: enabled ? `blur(${blur}px) saturate(170%)` : 'none',
+    WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(170%)` : 'none',
     backgroundColor: enabled
-      ? `color-mix(in srgb, var(--card) ${opacityPercent}%, transparent)`
+      ? `color-mix(in srgb, var(--card) ${previewPanelPercent}%, transparent)`
       : 'var(--card)',
   }
 
@@ -548,17 +549,20 @@ function GlassPreviewCard({
       <div
         className={cn(
           'relative overflow-hidden rounded-2xl border border-border/70 p-4 shadow-sm',
-          enabled ? 'bg-[#f4f1f8] dark:bg-[#07050f]' : 'bg-muted/40 dark:bg-zinc-950/70',
+          enabled ? 'bg-[#f3effa] dark:bg-[#0c0918]' : 'bg-muted/40 dark:bg-zinc-950/70',
         )}
       >
-        {/* Ambient aurora orbs & subtle comic backdrop to showcase real-time frosted blur */}
+        {/* Ambient multi-point aurora & frosted orbs to showcase real-time Spicetify blur */}
         <div aria-hidden='true' className='pointer-events-none absolute inset-0 overflow-hidden'>
+          {enabled && (
+            <div className='absolute inset-0 bg-[radial-gradient(62%_56%_at_12%_16%,rgba(192,132,252,0.34),transparent_72%),radial-gradient(54%_50%_at_52%_14%,rgba(99,102,241,0.24),transparent_70%),radial-gradient(58%_54%_at_88%_78%,rgba(251,146,60,0.24),transparent_72%),radial-gradient(52%_48%_at_16%_86%,rgba(56,189,248,0.24),transparent_70%)] dark:bg-[radial-gradient(64%_58%_at_12%_16%,rgba(168,85,247,0.42),transparent_72%),radial-gradient(56%_52%_at_52%_12%,rgba(79,70,229,0.36),transparent_70%),radial-gradient(60%_56%_at_88%_80%,rgba(244,63,94,0.32),transparent_72%),radial-gradient(54%_50%_at_16%_86%,rgba(20,184,166,0.28),transparent_70%)]' />
+          )}
           <div
             className='absolute inset-0 transition-opacity duration-300'
             style={{ opacity: enabled ? auroraIntensity : 0.14 }}
           >
             <div
-              className='absolute -top-10 -left-8 size-44 rounded-full bg-fuchsia-500/45 blur-2xl dark:bg-fuchsia-500/40'
+              className='absolute -top-10 -left-8 size-48 rounded-full bg-fuchsia-500/45 blur-2xl dark:bg-fuchsia-500/50'
               style={{
                 animation: auroraActive
                   ? `koharu-aurora-drift-1 ${18 / safeSpeed}s ease-in-out infinite`
@@ -567,7 +571,7 @@ function GlassPreviewCard({
               }}
             />
             <div
-              className='absolute top-2 -right-8 size-44 rounded-full bg-cyan-400/45 blur-2xl dark:bg-cyan-500/38'
+              className='absolute -top-6 right-10 size-44 rounded-full bg-indigo-400/40 blur-2xl dark:bg-indigo-500/46'
               style={{
                 animation: auroraActive
                   ? `koharu-aurora-drift-2 ${22 / safeSpeed}s ease-in-out infinite`
@@ -576,10 +580,19 @@ function GlassPreviewCard({
               }}
             />
             <div
-              className='absolute -bottom-10 left-1/3 size-48 rounded-full bg-rose-400/40 blur-2xl dark:bg-amber-500/30'
+              className='absolute -right-6 -bottom-10 size-48 rounded-full bg-rose-400/40 blur-2xl dark:bg-amber-500/36'
               style={{
                 animation: auroraActive
                   ? `koharu-aurora-drift-3 ${26 / safeSpeed}s ease-in-out infinite`
+                  : 'none',
+                willChange: auroraActive ? 'transform' : 'auto',
+              }}
+            />
+            <div
+              className='absolute -bottom-10 left-8 size-44 rounded-full bg-cyan-400/38 blur-2xl dark:bg-teal-400/34'
+              style={{
+                animation: auroraActive
+                  ? `koharu-aurora-drift-4 ${24 / safeSpeed}s ease-in-out infinite`
                   : 'none',
                 willChange: auroraActive ? 'transform' : 'auto',
               }}
@@ -599,7 +612,7 @@ function GlassPreviewCard({
           style={{
             borderColor: enabled ? 'var(--glass-border)' : 'var(--border)',
             boxShadow: enabled
-              ? '0 10px 30px 0 rgba(0, 0, 0, 0.14), inset 0 1px 0 0 rgba(255, 255, 255, 0.18)'
+              ? '0 12px 32px 0 rgba(6, 4, 14, 0.24), inset 0 1px 0 0 rgba(255, 255, 255, 0.14)'
               : undefined,
           }}
         >
@@ -639,8 +652,16 @@ function GlassPreviewCard({
             <div
               className={cn(
                 'relative flex flex-1 items-center justify-center p-2',
-                enabled ? 'bg-transparent' : 'bg-[var(--surface-canvas)]',
+                enabled ? 'bg-white/25 dark:bg-[#12101e]/25' : 'bg-[var(--surface-canvas)]',
               )}
+              style={
+                enabled
+                  ? {
+                      backdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(165%)`,
+                      WebkitBackdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(165%)`,
+                    }
+                  : undefined
+              }
             >
               {/* Floating Mini ToolBar Pill */}
               <div
