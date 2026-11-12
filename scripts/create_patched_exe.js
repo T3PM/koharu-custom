@@ -590,9 +590,12 @@ const injectionScript = `
     }
     const summary = document.getElementById('koharu-preview-summary');
     if (summary) {
-      summary.textContent = s.enabled
+      const summaryText = s.enabled
         ? ('Blur ' + s.blur + 'px | Opacity ' + Math.round(s.opacity * 100) + '% | Aurora ' + (s.animatedAurora ? s.auroraSpeed.toFixed(1) + 'x / ' + Math.round(s.auroraIntensity * 100) + '%' : 'Off'))
         : 'Acrylic Glass disabled';
+      if (summary.textContent !== summaryText) {
+        summary.textContent = summaryText;
+      }
     }
   }
 
@@ -658,225 +661,232 @@ const injectionScript = `
     }
   }
 
+  let isCheckingUI = false;
   function checkAndInjectUI() {
-    const s = getSettings();
-    if (document.body && s.enabled && !document.getElementById('koharu-aurora-bg')) {
-      syncAuroraContainer(s);
-    }
+    if (isCheckingUI) return;
+    isCheckingUI = true;
+    try {
+      const s = getSettings();
+      if (document.body && s.enabled && !document.getElementById('koharu-aurora-bg')) {
+        syncAuroraContainer(s);
+      }
 
-    const settingsRoot = document.querySelector('.settings-page');
-    if (!settingsRoot) return;
+      const settingsRoot = document.querySelector('.settings-page');
+      if (!settingsRoot) return;
 
-    if (document.getElementById('acrylic-glass-section')) {
-      syncInjectedPreview(s);
-      return;
-    }
+      // If acrylic glass section is already in DOM, NEVER mutate preview text or DOM here to avoid MutationObserver loop
+      if (document.getElementById('acrylic-glass-section')) {
+        return;
+      }
 
-    // Check if we are on the Appearance tab (works across English & localized UIs) and avoid duplicating native controls
-    const pageText = settingsRoot.textContent || '';
-    const navButtons = settingsRoot.querySelectorAll('nav button[data-active]');
-    const activeNav = settingsRoot.querySelector('nav button[data-active="true"]');
-    const isAppearanceTab =
-      pageText.includes('Appearance') ||
-      pageText.includes('Match your workspace') ||
-      (navButtons.length > 0 && activeNav === navButtons[0] && Boolean(settingsRoot.querySelector('main .grid.grid-cols-3')));
-    if (!isAppearanceTab) return;
-    if (pageText.includes('Acrylic Glass') || document.querySelector('[aria-label="Acrylic Glass Theme"]')) return;
+      // Check if we are on the Appearance tab (works across English & localized UIs) and avoid duplicating native controls
+      const pageText = settingsRoot.textContent || '';
+      const navButtons = settingsRoot.querySelectorAll('nav button[data-active]');
+      const activeNav = settingsRoot.querySelector('nav button[data-active="true"]');
+      const isAppearanceTab =
+        pageText.includes('Appearance') ||
+        pageText.includes('Match your workspace') ||
+        (navButtons.length > 0 && activeNav === navButtons[0] && Boolean(settingsRoot.querySelector('main .grid.grid-cols-3')));
+      if (!isAppearanceTab) return;
+      if (pageText.includes('Acrylic Glass') || document.querySelector('[aria-label="Acrylic Glass Theme"]')) return;
 
-    // Find the Language select trigger or Theme switcher grid inside Appearance settings
-    const langTrigger = settingsRoot.querySelector('main button[role="combobox"], main [data-slot="select-trigger"]');
-    const themeGrid = settingsRoot.querySelector('main .grid.grid-cols-3');
-    const anchor = langTrigger || themeGrid;
-    if (!anchor) return;
+      // Find the Language select trigger or Theme switcher grid inside Appearance settings
+      const langTrigger = settingsRoot.querySelector('main button[role="combobox"], main [data-slot="select-trigger"]');
+      const themeGrid = settingsRoot.querySelector('main .grid.grid-cols-3');
+      const anchor = langTrigger || themeGrid;
+      if (!anchor) return;
 
-    const row = anchor.closest('.grid') || anchor.parentElement;
-    const sectionContainer = row ? row.closest('section') : null;
-    if (!sectionContainer || !sectionContainer.parentElement) return;
+      const row = anchor.closest('.grid') || anchor.parentElement;
+      const sectionContainer = row ? row.closest('section') : null;
+      if (!sectionContainer || !sectionContainer.parentElement) return;
 
-    const opacityPct = Math.round(s.opacity * 100);
-    const intensityPct = Math.round(s.auroraIntensity * 100);
-    const auroraSubDisabled = !s.enabled || !s.animatedAurora;
+      const opacityPct = Math.round(s.opacity * 100);
+      const intensityPct = Math.round(s.auroraIntensity * 100);
+      const auroraSubDisabled = !s.enabled || !s.animatedAurora;
 
-    const newSection = document.createElement('section');
-    newSection.id = 'acrylic-glass-section';
-    newSection.className = 'mt-8';
-    newSection.innerHTML = \`
-      <div class="mb-3">
-        <h3 class="text-[12px] font-semibold">Acrylic Glass</h3>
-        <p class="mt-0.5 text-[11px] leading-4 text-muted-foreground">Translucent frosted glass surfaces with real-time backdrop blur.</p>
-      </div>
-      <div class="divide-y divide-border rounded-xl border border-border/80 bg-[var(--surface-panel)] px-5">
-        <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center">
-          <div>
-            <p class="text-[12px] font-medium">Acrylic Glass Theme</p>
-            <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Enable translucent frosted glass styling across toolbars and sidebars.</p>
-          </div>
-          <div class="min-w-0 flex justify-end">
-            \${renderSwitchMarkup('acrylic-toggle-btn', 'Acrylic Glass Theme', s.enabled, false)}
-          </div>
+      const newSection = document.createElement('section');
+      newSection.id = 'acrylic-glass-section';
+      newSection.className = 'mt-8';
+      newSection.innerHTML = \`
+        <div class="mb-3">
+          <h3 class="text-[12px] font-semibold">Acrylic Glass</h3>
+          <p class="mt-0.5 text-[11px] leading-4 text-muted-foreground">Translucent frosted glass surfaces with real-time backdrop blur.</p>
         </div>
-        <div id="acrylic-sub-options" style="\${s.enabled ? '' : 'display: none;'}">
-          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+        <div class="divide-y divide-border rounded-xl border border-border/80 bg-[var(--surface-panel)] px-5">
+          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center">
             <div>
-              <p class="text-[12px] font-medium">Blur Radius</p>
-              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Adjust backdrop blur radius (8px - 32px).</p>
-            </div>
-            <div class="min-w-0 flex items-center gap-3">
-              <input type="range" id="acrylic-blur-slider" aria-label="Blur Radius" min="8" max="32" step="1" value="\${s.blur}"
-                style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
-              <span id="acrylic-blur-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${s.blur}px</span>
-            </div>
-          </div>
-          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
-            <div>
-              <p class="text-[12px] font-medium">Surface Opacity</p>
-              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Control background translucency level (40% - 95%).</p>
-            </div>
-            <div class="min-w-0 flex items-center gap-3">
-              <input type="range" id="acrylic-opacity-slider" aria-label="Surface Opacity" min="40" max="95" step="1" value="\${opacityPct}"
-                style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
-              <span id="acrylic-opacity-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${opacityPct}%</span>
-            </div>
-          </div>
-          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
-            <div>
-              <p class="text-[12px] font-medium">Animated Aurora Background</p>
-              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Render smoothly drifting ambient gradient lights behind frosted glass surfaces.</p>
+              <p class="text-[12px] font-medium">Acrylic Glass Theme</p>
+              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Enable translucent frosted glass styling across toolbars and sidebars.</p>
             </div>
             <div class="min-w-0 flex justify-end">
-              \${renderSwitchMarkup('acrylic-aurora-toggle-btn', 'Animated Aurora Background', s.animatedAurora, !s.enabled)}
+              \${renderSwitchMarkup('acrylic-toggle-btn', 'Acrylic Glass Theme', s.enabled, false)}
             </div>
           </div>
-          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
-            <div>
-              <p class="text-[12px] font-medium">Animation Speed</p>
-              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Adjust ambient aurora motion speed (0.5x - 2.0x).</p>
+          <div id="acrylic-sub-options" style="\${s.enabled ? '' : 'display: none;'}">
+            <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+              <div>
+                <p class="text-[12px] font-medium">Blur Radius</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Adjust backdrop blur radius (8px - 32px).</p>
+              </div>
+              <div class="min-w-0 flex items-center gap-3">
+                <input type="range" id="acrylic-blur-slider" aria-label="Blur Radius" min="8" max="32" step="1" value="\${s.blur}"
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
+                <span id="acrylic-blur-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${s.blur}px</span>
+              </div>
             </div>
-            <div class="min-w-0 flex items-center gap-3">
-              <input type="range" id="acrylic-speed-slider" aria-label="Animation Speed" min="0.5" max="2.0" step="0.1" value="\${s.auroraSpeed}" \${auroraSubDisabled ? 'disabled' : ''}
-                style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
-              <span id="acrylic-speed-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${s.auroraSpeed.toFixed(1)}x</span>
+            <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+              <div>
+                <p class="text-[12px] font-medium">Surface Opacity</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Control background translucency level (40% - 95%).</p>
+              </div>
+              <div class="min-w-0 flex items-center gap-3">
+                <input type="range" id="acrylic-opacity-slider" aria-label="Surface Opacity" min="40" max="95" step="1" value="\${opacityPct}"
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
+                <span id="acrylic-opacity-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${opacityPct}%</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+              <div>
+                <p class="text-[12px] font-medium">Animated Aurora Background</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Render smoothly drifting ambient gradient lights behind frosted glass surfaces.</p>
+              </div>
+              <div class="min-w-0 flex justify-end">
+                \${renderSwitchMarkup('acrylic-aurora-toggle-btn', 'Animated Aurora Background', s.animatedAurora, !s.enabled)}
+              </div>
+            </div>
+            <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+              <div>
+                <p class="text-[12px] font-medium">Animation Speed</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Adjust ambient aurora motion speed (0.5x - 2.0x).</p>
+              </div>
+              <div class="min-w-0 flex items-center gap-3">
+                <input type="range" id="acrylic-speed-slider" aria-label="Animation Speed" min="0.5" max="2.0" step="0.1" value="\${s.auroraSpeed}" \${auroraSubDisabled ? 'disabled' : ''}
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
+                <span id="acrylic-speed-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${s.auroraSpeed.toFixed(1)}x</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
+              <div>
+                <p class="text-[12px] font-medium">Glow Intensity</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Control ambient glow vibrancy behind frosted panels (30% - 100%).</p>
+              </div>
+              <div class="min-w-0 flex items-center gap-3">
+                <input type="range" id="acrylic-intensity-slider" aria-label="Glow Intensity" min="30" max="100" step="1" value="\${intensityPct}" \${auroraSubDisabled ? 'disabled' : ''}
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
+                <span id="acrylic-intensity-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${intensityPct}%</span>
+              </div>
             </div>
           </div>
-          <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
-            <div>
-              <p class="text-[12px] font-medium">Glow Intensity</p>
-              <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Control ambient glow vibrancy behind frosted panels (30% - 100%).</p>
-            </div>
-            <div class="min-w-0 flex items-center gap-3">
-              <input type="range" id="acrylic-intensity-slider" aria-label="Glow Intensity" min="30" max="100" step="1" value="\${intensityPct}" \${auroraSubDisabled ? 'disabled' : ''}
-                style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
-              <span id="acrylic-intensity-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${intensityPct}%</span>
+          <div class="py-4 border-t border-border">
+            <div id="koharu-glass-preview" data-aurora="\${s.enabled && s.animatedAurora ? 'true' : 'false'}">
+              <div id="koharu-preview-orbs" class="koharu-preview-orbs" style="display: \${s.enabled && s.animatedAurora ? 'block' : 'none'}; opacity: \${s.auroraIntensity};">
+                <div class="koharu-preview-orb koharu-preview-orb-1"></div>
+                <div class="koharu-preview-orb koharu-preview-orb-2"></div>
+                <div class="koharu-preview-orb koharu-preview-orb-3"></div>
+              </div>
+              <div style="position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));">
+                <div data-preview-pane="true" style="height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); font-size: 9px; font-weight: 600;">
+                  <span>Koharu</span>
+                  <span style="opacity: 0.6;">Aurora Preview</span>
+                </div>
+                <div style="display: flex; height: 74px;">
+                  <div data-preview-pane="true" style="width: 48px; border-right: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 4px;">
+                    <div style="height: 24px; border-radius: 4px; border: 1px solid rgba(240, 123, 137, 0.5); background: rgba(240, 123, 137, 0.14);"></div>
+                    <div style="height: 24px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));"></div>
+                  </div>
+                  <div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 10px; opacity: 0.78;">
+                    <span id="koharu-preview-summary" style="font-family: ui-monospace, monospace;"></span>
+                  </div>
+                  <div data-preview-pane="true" style="width: 56px; border-left: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 5px;">
+                    <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.25;"></div>
+                    <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.16; width: 75%;"></div>
+                    <div style="height: 18px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); margin-top: auto;"></div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <div class="py-4 border-t border-border">
-          <div id="koharu-glass-preview" data-aurora="\${s.enabled && s.animatedAurora ? 'true' : 'false'}">
-            <div id="koharu-preview-orbs" class="koharu-preview-orbs" style="display: \${s.enabled && s.animatedAurora ? 'block' : 'none'}; opacity: \${s.auroraIntensity};">
-              <div class="koharu-preview-orb koharu-preview-orb-1"></div>
-              <div class="koharu-preview-orb koharu-preview-orb-2"></div>
-              <div class="koharu-preview-orb koharu-preview-orb-3"></div>
-            </div>
-            <div style="position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));">
-              <div data-preview-pane="true" style="height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); font-size: 9px; font-weight: 600;">
-                <span>Koharu</span>
-                <span style="opacity: 0.6;">Aurora Preview</span>
-              </div>
-              <div style="display: flex; height: 74px;">
-                <div data-preview-pane="true" style="width: 48px; border-right: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 4px;">
-                  <div style="height: 24px; border-radius: 4px; border: 1px solid rgba(240, 123, 137, 0.5); background: rgba(240, 123, 137, 0.14);"></div>
-                  <div style="height: 24px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));"></div>
-                </div>
-                <div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 10px; opacity: 0.78;">
-                  <span id="koharu-preview-summary" style="font-family: ui-monospace, monospace;"></span>
-                </div>
-                <div data-preview-pane="true" style="width: 56px; border-left: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 5px;">
-                  <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.25;"></div>
-                  <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.16; width: 75%;"></div>
-                  <div style="height: 18px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); margin-top: auto;"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    \`;
+      \`;
 
-    sectionContainer.parentElement.appendChild(newSection);
-    syncInjectedPreview(s);
+      sectionContainer.parentElement.appendChild(newSection);
+      syncInjectedPreview(s);
 
-    // Event handlers
-    const toggleBtn = document.getElementById('acrylic-toggle-btn');
-    const subOptions = document.getElementById('acrylic-sub-options');
-    const blurSlider = document.getElementById('acrylic-blur-slider');
-    const blurText = document.getElementById('acrylic-blur-text');
-    const opacitySlider = document.getElementById('acrylic-opacity-slider');
-    const opacityText = document.getElementById('acrylic-opacity-text');
-    const auroraToggleBtn = document.getElementById('acrylic-aurora-toggle-btn');
-    const speedSlider = document.getElementById('acrylic-speed-slider');
-    const speedText = document.getElementById('acrylic-speed-text');
-    const intensitySlider = document.getElementById('acrylic-intensity-slider');
-    const intensityText = document.getElementById('acrylic-intensity-text');
+      // Event handlers
+      const toggleBtn = document.getElementById('acrylic-toggle-btn');
+      const subOptions = document.getElementById('acrylic-sub-options');
+      const blurSlider = document.getElementById('acrylic-blur-slider');
+      const blurText = document.getElementById('acrylic-blur-text');
+      const opacitySlider = document.getElementById('acrylic-opacity-slider');
+      const opacityText = document.getElementById('acrylic-opacity-text');
+      const auroraToggleBtn = document.getElementById('acrylic-aurora-toggle-btn');
+      const speedSlider = document.getElementById('acrylic-speed-slider');
+      const speedText = document.getElementById('acrylic-speed-text');
+      const intensitySlider = document.getElementById('acrylic-intensity-slider');
+      const intensityText = document.getElementById('acrylic-intensity-text');
 
-    function syncAuroraControlStates(cfg) {
-      const disabled = !cfg.enabled || !cfg.animatedAurora;
-      updateSwitchVisual(auroraToggleBtn, cfg.animatedAurora, !cfg.enabled);
-      speedSlider.disabled = disabled;
-      speedSlider.style.opacity = disabled ? '0.5' : '1';
-      speedSlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
-      intensitySlider.disabled = disabled;
-      intensitySlider.style.opacity = disabled ? '0.5' : '1';
-      intensitySlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
+      function syncAuroraControlStates(cfg) {
+        const disabled = !cfg.enabled || !cfg.animatedAurora;
+        updateSwitchVisual(auroraToggleBtn, cfg.animatedAurora, !cfg.enabled);
+        speedSlider.disabled = disabled;
+        speedSlider.style.opacity = disabled ? '0.5' : '1';
+        speedSlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
+        intensitySlider.disabled = disabled;
+        intensitySlider.style.opacity = disabled ? '0.5' : '1';
+        intensitySlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        const cfg = getSettings();
+        cfg.enabled = !cfg.enabled;
+        saveSettings(cfg);
+        updateSwitchVisual(toggleBtn, cfg.enabled, false);
+        subOptions.style.display = cfg.enabled ? 'block' : 'none';
+        syncAuroraControlStates(cfg);
+      });
+
+      blurSlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        blurText.textContent = val + 'px';
+        const cfg = getSettings();
+        cfg.blur = val;
+        saveSettings(cfg);
+      });
+
+      opacitySlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        opacityText.textContent = val + '%';
+        const cfg = getSettings();
+        cfg.opacity = val / 100;
+        saveSettings(cfg);
+      });
+
+      auroraToggleBtn.addEventListener('click', () => {
+        const cfg = getSettings();
+        if (!cfg.enabled) return;
+        cfg.animatedAurora = !cfg.animatedAurora;
+        saveSettings(cfg);
+        syncAuroraControlStates(cfg);
+      });
+
+      speedSlider.addEventListener('input', (e) => {
+        const val = Math.round(parseFloat(e.target.value) * 10) / 10;
+        speedText.textContent = val.toFixed(1) + 'x';
+        const cfg = getSettings();
+        cfg.auroraSpeed = val;
+        saveSettings(cfg);
+      });
+
+      intensitySlider.addEventListener('input', (e) => {
+        const val = parseInt(e.target.value, 10);
+        intensityText.textContent = val + '%';
+        const cfg = getSettings();
+        cfg.auroraIntensity = val / 100;
+        saveSettings(cfg);
+      });
+    } finally {
+      isCheckingUI = false;
     }
-
-    toggleBtn.addEventListener('click', () => {
-      const cfg = getSettings();
-      cfg.enabled = !cfg.enabled;
-      saveSettings(cfg);
-      updateSwitchVisual(toggleBtn, cfg.enabled, false);
-      subOptions.style.display = cfg.enabled ? 'block' : 'none';
-      syncAuroraControlStates(cfg);
-    });
-
-    blurSlider.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      blurText.textContent = val + 'px';
-      const cfg = getSettings();
-      cfg.blur = val;
-      saveSettings(cfg);
-    });
-
-    opacitySlider.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      opacityText.textContent = val + '%';
-      const cfg = getSettings();
-      cfg.opacity = val / 100;
-      saveSettings(cfg);
-    });
-
-    auroraToggleBtn.addEventListener('click', () => {
-      const cfg = getSettings();
-      if (!cfg.enabled) return;
-      cfg.animatedAurora = !cfg.animatedAurora;
-      saveSettings(cfg);
-      syncAuroraControlStates(cfg);
-    });
-
-    speedSlider.addEventListener('input', (e) => {
-      const val = Math.round(parseFloat(e.target.value) * 10) / 10;
-      speedText.textContent = val.toFixed(1) + 'x';
-      const cfg = getSettings();
-      cfg.auroraSpeed = val;
-      saveSettings(cfg);
-    });
-
-    intensitySlider.addEventListener('input', (e) => {
-      const val = parseInt(e.target.value, 10);
-      intensityText.textContent = val + '%';
-      const cfg = getSettings();
-      cfg.auroraIntensity = val / 100;
-      saveSettings(cfg);
-    });
   }
 
   // Periodic check & mutation observer
