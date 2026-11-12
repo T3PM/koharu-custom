@@ -228,6 +228,11 @@ html.dark:root[data-glass='true'] {
     background-color: transparent;
   }
 
+  [data-glass='true'] [class*='surface-canvas'],
+  [data-glass='true'] .bg-\[var\(--surface-canvas\)\] {
+    background-color: transparent !important;
+  }
+
   [data-glass='true'] [data-panel] > div,
   [data-glass='true'] [data-slot='resizable-panel'] > div {
     background-color: transparent;

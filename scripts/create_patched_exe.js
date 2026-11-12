@@ -20,21 +20,57 @@ const origHtml = zlib.brotliDecompressSync(origSlice).toString('utf8');
 const injectionScript = `
 <script id="koharu-acrylic-runtime">
 (function() {
+  // WebGPU Canvas Transparency Hook
+  // Forces WebGPU context alphaMode to 'premultiplied' and clears to transparent [0, 0, 0, 0]
+  // so the animated aurora shines through the canvas workspace while manga page artwork stays 100% opaque.
+  try {
+    if (typeof GPUCanvasContext !== 'undefined' && GPUCanvasContext.prototype) {
+      const origConfigure = GPUCanvasContext.prototype.configure;
+      GPUCanvasContext.prototype.configure = function(descriptor) {
+        if (descriptor) {
+          try { descriptor.alphaMode = 'premultiplied'; } catch (_) {}
+        }
+        return origConfigure.call(this, descriptor);
+      };
+    }
+    if (typeof GPUCommandEncoder !== 'undefined' && GPUCommandEncoder.prototype) {
+      const origBeginRenderPass = GPUCommandEncoder.prototype.beginRenderPass;
+      GPUCommandEncoder.prototype.beginRenderPass = function(descriptor) {
+        if (descriptor && descriptor.colorAttachments) {
+          try {
+            for (const att of descriptor.colorAttachments) {
+              if (att && att.loadOp === 'clear' && att.clearValue) {
+                if (Array.isArray(att.clearValue)) {
+                  att.clearValue = [0, 0, 0, 0];
+                } else if (typeof att.clearValue === 'object') {
+                  att.clearValue = { r: 0, g: 0, b: 0, a: 0 };
+                }
+              }
+            }
+          } catch (_) {}
+        }
+        return origBeginRenderPass.call(this, descriptor);
+      };
+    }
+  } catch (e) {
+    console.warn('[koharu-acrylic] WebGPU transparency hook error:', e);
+  }
+
   // 1. Inject Styles (defeating * { animation: none !important; } and opaque dark tokens in 273xgo7wei_d5.css)
   const style = document.createElement('style');
   style.id = 'koharu-acrylic-styles';
   style.textContent = \`
     :root[data-glass='true'] {
-      --glass-blur: 20px;
+      --glass-blur: 24px;
       --glass-opacity: 0.78;
       --aurora-speed: 1;
-      --aurora-intensity: 0.85;
+      --aurora-intensity: 0.90;
       --aurora-dur-1: 20s;
       --aurora-dur-2: 24s;
       --aurora-dur-3: 28s;
       --aurora-dur-4: 32s;
 
-      /* Light mode calibrated frosted glass tokens (0.40..0.95 slider -> luminous translucent white glass) */
+      /* Light mode calibrated frosted glass tokens */
       --glass-panel-alpha: clamp(0.24, (var(--glass-opacity, 0.78) - 0.4) * 0.78 + 0.22, 0.84);
       --glass-toolbar-alpha: clamp(0.22, (var(--glass-opacity, 0.78) - 0.4) * 0.76 + 0.21, 0.82);
       --glass-floating-alpha: clamp(0.32, (var(--glass-opacity, 0.78) - 0.4) * 0.82 + 0.32, 0.90);
@@ -52,8 +88,8 @@ const injectionScript = `
       --glass-input-bg: rgba(255, 255, 255, 0.68);
       --glass-pill-bg: rgba(250, 244, 252, 0.88);
 
-      --glass-hairline: rgba(17, 17, 28, 0.09);
-      --glass-hairline-strong: rgba(17, 17, 28, 0.15);
+      --glass-hairline: rgba(17, 17, 28, 0.10);
+      --glass-hairline-strong: rgba(17, 17, 28, 0.16);
       --glass-specular-top: rgba(255, 255, 255, 0.75);
       --glass-specular-bottom: rgba(255, 255, 255, 0.15);
       --glass-specular: rgba(255, 255, 255, 0.75);
@@ -67,38 +103,40 @@ const injectionScript = `
       --surface-toolbar: var(--glass-toolbar-bg);
       --surface-panel: var(--glass-panel-bg);
       --surface-floating: var(--glass-floating-bg);
+      --surface-canvas: transparent;
+      --workspace-background-rgb: 244 239 251;
     }
 
     .dark[data-glass='true'],
     :root.dark[data-glass='true'],
     :root[data-glass='true'] .dark {
-      /* Dark mode calibrated frosted glass tokens (default 0.78..0.80 -> ~40% sheer dark slate, never pitch black) */
-      --glass-panel-alpha: clamp(0.13, (var(--glass-opacity, 0.78) - 0.4) * 0.74 + 0.13, 0.70);
-      --glass-toolbar-alpha: clamp(0.12, (var(--glass-opacity, 0.78) - 0.4) * 0.70 + 0.12, 0.66);
-      --glass-floating-alpha: clamp(0.20, (var(--glass-opacity, 0.78) - 0.4) * 0.78 + 0.20, 0.78);
-      --glass-canvas-alpha: clamp(0.08, (var(--glass-opacity, 0.78) - 0.4) * 0.34 + 0.08, 0.36);
-      --glass-popover-alpha: clamp(0.58, (var(--glass-opacity, 0.78) - 0.4) * 0.58 + 0.58, 0.92);
+      /* Dark mode calibrated Spotify / Vision glass tokens */
+      --glass-panel-alpha: clamp(0.18, (var(--glass-opacity, 0.78) - 0.4) * 0.65 + 0.18, 0.65);
+      --glass-toolbar-alpha: clamp(0.16, (var(--glass-opacity, 0.78) - 0.4) * 0.60 + 0.16, 0.60);
+      --glass-floating-alpha: clamp(0.35, (var(--glass-opacity, 0.78) - 0.4) * 0.70 + 0.35, 0.78);
+      --glass-canvas-alpha: clamp(0.06, (var(--glass-opacity, 0.78) - 0.4) * 0.28 + 0.06, 0.26);
+      --glass-popover-alpha: clamp(0.65, (var(--glass-opacity, 0.78) - 0.4) * 0.50 + 0.65, 0.94);
 
-      --glass-titlebar-bg: rgba(20, 17, 34, var(--glass-panel-alpha));
-      --glass-panel-bg: rgba(22, 19, 36, var(--glass-panel-alpha));
-      --glass-toolbar-bg: rgba(20, 17, 34, var(--glass-toolbar-alpha));
-      --glass-floating-bg: rgba(26, 22, 42, var(--glass-floating-alpha));
-      --glass-canvas-bg: rgba(16, 14, 28, var(--glass-canvas-alpha));
-      --glass-popover-bg: rgba(22, 19, 36, var(--glass-popover-alpha));
-      --glass-card-bg: rgba(22, 19, 36, 0.44);
-      --glass-subpanel-bg: rgba(255, 255, 255, 0.045);
-      --glass-input-bg: rgba(14, 12, 24, 0.52);
-      --glass-pill-bg: rgba(26, 22, 42, 0.85);
+      --glass-titlebar-bg: rgba(18, 14, 32, var(--glass-panel-alpha));
+      --glass-panel-bg: rgba(20, 16, 36, var(--glass-panel-alpha));
+      --glass-toolbar-bg: rgba(18, 14, 32, var(--glass-toolbar-alpha));
+      --glass-floating-bg: rgba(26, 20, 44, var(--glass-floating-alpha));
+      --glass-canvas-bg: rgba(14, 10, 26, var(--glass-canvas-alpha));
+      --glass-popover-bg: rgba(22, 17, 38, var(--glass-popover-alpha));
+      --glass-card-bg: rgba(255, 255, 255, 0.05);
+      --glass-subpanel-bg: rgba(255, 255, 255, 0.04);
+      --glass-input-bg: rgba(255, 255, 255, 0.06);
+      --glass-pill-bg: rgba(28, 22, 48, 0.85);
 
       --glass-hairline: rgba(255, 255, 255, 0.12);
       --glass-hairline-strong: rgba(255, 255, 255, 0.18);
-      --glass-specular-top: rgba(255, 255, 255, 0.28);
+      --glass-specular-top: rgba(255, 255, 255, 0.24);
       --glass-specular-bottom: rgba(255, 255, 255, 0.05);
-      --glass-specular: rgba(255, 255, 255, 0.28);
-      --glass-edge: rgba(255, 255, 255, 0.14);
-      --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      --glass-specular: rgba(255, 255, 255, 0.24);
+      --glass-edge: rgba(255, 255, 255, 0.12);
+      --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
       --glass-border: var(--glass-hairline);
-      --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+      --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.40), 0 4px 12px 0 rgba(0, 0, 0, 0.20);
 
       --muted-foreground: #c0bdd0;
       --surface-titlebar: var(--glass-titlebar-bg);
@@ -106,16 +144,18 @@ const injectionScript = `
       --surface-toolbar: var(--glass-toolbar-bg);
       --surface-panel: var(--glass-panel-bg);
       --surface-floating: var(--glass-floating-bg);
+      --surface-canvas: transparent !important;
+      --workspace-background-rgb: 11 7 24 !important;
     }
 
-    .dark[data-glass='true'],
-    :root.dark[data-glass='true'],
-    :root[data-glass='true'] .dark {
-      --workspace-background-rgb: 13 10 26 !important;
+    /* Clear root window and body background colors so the full-screen aurora shows through */
+    :root[data-glass='true'],
+    :root[data-glass='true'] html,
+    :root[data-glass='true'] body {
+      background-color: transparent !important;
     }
 
-    /* Root app wrapper (KoharuApp & StartupSplash): keep transparent so #koharu-aurora-bg shines behind all views,
-       while establishing z-index: 1 above #koharu-aurora-bg (z-index: 0) and below BaseUI portals (z-index: 50). */
+    /* Root app wrapper: keep transparent so #koharu-aurora-bg shines behind all views */
     :root[data-glass='true'] div.h-screen.w-screen {
       position: relative;
       z-index: 1;
@@ -125,31 +165,30 @@ const injectionScript = `
     /* Top TitleBar / Navigation Bar */
     :root[data-glass='true'] header[data-tauri-drag-region] {
       background-color: var(--glass-titlebar-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      border-bottom: 1px solid var(--glass-hairline) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
     }
 
     /* CanvasCommandBar Navigation Bar & StatusBar */
     :root[data-glass='true'] header[class*="surface-toolbar"] {
       background-color: var(--glass-toolbar-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      border-bottom: 1px solid var(--glass-hairline) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
     }
 
     :root[data-glass='true'] footer[class*="surface-toolbar"],
     :root[data-glass='true'] footer {
       background-color: var(--glass-toolbar-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      border-color: var(--glass-hairline) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      border-top: 1px solid var(--glass-hairline) !important;
     }
 
-    /* Editor sidebars (PageRail & RightSidebar) + Settings nav: clear outer ResizablePanel wrapper and inner wrapper div first so
-       #inspector's bg-[var(--surface-panel)] does not paint opaque black behind RightSidebar <aside>. */
+    /* Editor sidebars (PageRail & RightSidebar) + Settings nav: clear outer ResizablePanel wrapper and inner wrapper div first */
     :root[data-glass='true'] [data-panel] > div,
     :root[data-glass='true'] [data-slot="resizable-panel"] > div,
     :root[data-glass='true'] [data-slot="resizable-panel"][class*="surface-panel"] {
@@ -159,36 +198,43 @@ const injectionScript = `
       border-color: var(--glass-hairline) !important;
     }
 
-    :root[data-glass='true'] [data-panel][id="pages"] aside,
+    :root[data-glass='true'] [data-panel][id="pages"] aside:not(aside aside),
     :root[data-glass='true'] [data-panel][id="inspector"] aside:not(aside aside),
-    :root[data-glass='true'] [data-slot="resizable-panel"] aside:not(aside aside),
-    :root[data-glass='true'] [data-slot="resizable-panel"] > aside,
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="pages"] aside:not(aside aside),
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="inspector"] aside:not(aside aside),
+    :root[data-glass='true'] #inspector aside:not(aside aside),
+    :root[data-glass='true'] #pages aside:not(aside aside),
     :root[data-glass='true'] .settings-page > nav {
       background-color: var(--glass-panel-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
       border-color: var(--glass-hairline) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
     }
 
-    /* Prevent nested alpha & backdrop-filter stacking (e.g., RightSidebar <aside> -> Inspector <aside>, PageRail inner elements) */
+    /* Prevent nested alpha & backdrop-filter stacking */
     :root[data-glass='true'] aside aside,
+    :root[data-glass='true'] #inspector aside aside,
+    :root[data-glass='true'] #pages aside aside,
     :root[data-glass='true'] aside [class*="surface-panel"],
     :root[data-glass='true'] aside [class*="surface-sidebar"],
     :root[data-glass='true'] aside [class*="surface-toolbar"],
-    :root[data-glass='true'] aside [class*="surface-titlebar"] {
+    :root[data-glass='true'] aside [class*="surface-titlebar"],
+    :root[data-glass='true'] #inspector section {
       background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       box-shadow: none !important;
     }
 
-    :root[data-glass='true'] aside [data-slot="tabs-list"][data-variant="default"] {
+    :root[data-glass='true'] aside [data-slot="tabs-list"][data-variant="default"],
+    :root[data-glass='true'] #inspector [data-slot="tabs-list"] {
       background-color: var(--glass-subpanel-bg) !important;
       border: 1px solid var(--glass-hairline) !important;
     }
 
-    :root[data-glass='true'] aside .rounded-xl[class*="bg-background"] {
+    :root[data-glass='true'] aside .rounded-xl[class*="bg-background"],
+    :root[data-glass='true'] #inspector .rounded-xl[class*="bg-background"] {
       background-color: var(--glass-subpanel-bg) !important;
       border-color: var(--glass-hairline) !important;
     }
@@ -197,10 +243,17 @@ const injectionScript = `
     :root[data-glass='true'] aside [data-slot="textarea"],
     :root[data-glass='true'] aside [data-slot="select-trigger"],
     :root[data-glass='true'] aside label:has(> [data-slot="input"]),
+    :root[data-glass='true'] #inspector input,
+    :root[data-glass='true'] #inspector select,
+    :root[data-glass='true'] #inspector [data-slot="input"],
+    :root[data-glass='true'] #inspector [data-slot="select-trigger"],
+    :root[data-glass='true'] #inspector button[role="combobox"],
     :root[data-glass='true'] .settings-page > main [data-slot="input"],
     :root[data-glass='true'] .settings-page > main [data-slot="select-trigger"] {
       background-color: var(--glass-input-bg) !important;
-      border-color: var(--glass-hairline) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      backdrop-filter: blur(8px) !important;
+      -webkit-backdrop-filter: blur(8px) !important;
     }
 
     /* Floating ToolBar pill (<aside> inside <main>), ActivityOverlay (<aside aria-label>), & .glass-surface */
@@ -209,16 +262,16 @@ const injectionScript = `
     :root[data-glass='true'] aside[aria-label],
     :root[data-glass='true'] .glass-surface {
       background-color: var(--glass-floating-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      border-color: var(--glass-hairline-strong) !important;
-      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      border: 1px solid var(--glass-hairline-strong) !important;
+      box-shadow: var(--glass-rim), var(--shadow-toolrail) !important;
     }
 
     /* Control Center floating capsule: style floating main aside (ToolBar) */
     :root[data-glass='true'] main aside {
-      border-radius: 1rem !important; /* rounded-2xl */
-      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+      border-radius: 9999px !important;
+      box-shadow: var(--glass-rim), 0 16px 36px -6px rgba(0, 0, 0, 0.45), 0 4px 12px 0 rgba(0, 0, 0, 0.20) !important;
     }
 
     /* Popovers, dropdown menus, menubar menus, select popups, and dialogs */
@@ -231,10 +284,10 @@ const injectionScript = `
     :root[data-glass='true'] [data-slot="dialog-content"],
     :root[data-glass='true'] [data-slot="alert-dialog-content"] {
       background-color: var(--glass-popover-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
-      border-color: var(--glass-hairline-strong) !important;
-      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      border: 1px solid var(--glass-hairline-strong) !important;
+      box-shadow: var(--glass-rim), 0 16px 36px -6px rgba(0, 0, 0, 0.40), 0 4px 12px 0 rgba(0, 0, 0, 0.16) !important;
     }
 
     :root[data-glass='true'] [data-slot="select-scroll-up-button"],
@@ -243,28 +296,26 @@ const injectionScript = `
     }
 
     /* CanvasWorkspace <main> and canvas surface:
-       Make <main> transparent at all times so CommandBar & ToolBar frost directly over the aurora.
-       When no page is loaded (!page), show the frosted placeholder backdrop on the canvas surface.
-       When a page is loaded, keep <main> and surface transparent so the WebGPU canvas seamlessly
-       matches --workspace-background-rgb (#0d0a1a). */
-    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]) {
+       Make <main> transparent at all times so the aurora shines directly underneath.
+       Make surface-canvas transparent and hide canvas when empty (!page). */
+    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]),
+    :root[data-glass='true'] [data-panel][id="canvas"] main,
+    :root[data-glass='true'] main {
       background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
     }
 
-    :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]) {
+    :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]),
+    :root[data-glass='true'] [data-panel][id="canvas"] div[tabindex="0"],
+    :root[data-glass='true'] [class*="surface-canvas"],
+    :root[data-glass='true'] .bg-\[var\(--surface-canvas\)\] {
       background-color: transparent !important;
     }
 
-    :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]):has(> div.pointer-events-none.inset-0.grid.place-items-center) {
-      background-color: var(--glass-canvas-bg) !important;
-      backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
-      -webkit-backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
-    }
-
-    :root[data-glass='true'] div[tabindex="0"]:has(> div.pointer-events-none.inset-0.grid.place-items-center) > canvas[data-testid="webgpu-canvas"] {
+    /* When no comic page is loaded, hide the blank canvas and show the empty message over aurora */
+    :root[data-glass='true'] div[tabindex="0"]:has(> div.pointer-events-none) > canvas[data-testid="webgpu-canvas"],
+    :root[data-glass='true'] div[tabindex="0"]:has(p:not(:empty)) > canvas[data-testid="webgpu-canvas"] {
       opacity: 0 !important;
     }
 
@@ -278,46 +329,46 @@ const injectionScript = `
     :root[data-glass='true'] main:has(section[aria-labelledby="start-title"]),
     :root[data-glass='true'] main.place-items-center {
       background-color: var(--glass-canvas-bg) !important;
-      backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
-      -webkit-backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
+      backdrop-filter: blur(calc(var(--glass-blur, 24px) * 0.5)) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur, 24px) * 0.5)) saturate(160%) !important;
     }
 
     :root[data-glass='true'] .settings-page > main {
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)), var(--shadow-content) !important;
+      border-left: 1px solid var(--glass-hairline) !important;
     }
 
     :root[data-glass='true'] .settings-page > main > header {
-      border-color: var(--glass-hairline) !important;
+      background-color: transparent !important;
+      border-bottom: 1px solid var(--glass-hairline) !important;
     }
 
     :root[data-glass='true'] .settings-page > main [class*="surface-panel"],
     :root[data-glass='true'] main:has(section[aria-labelledby="start-title"]) [class*="surface-panel"] {
       background-color: var(--glass-card-bg) !important;
-      backdrop-filter: none !important;
-      -webkit-backdrop-filter: none !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
       border-color: var(--glass-hairline) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
     }
 
-    /* StartView card left column: higher specificity than "main aside" so it never stacks over the card */
     :root[data-glass='true'] main [class*="surface-panel"] > aside {
-      background-color: var(--glass-subpanel-bg) !important;
+      background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
       box-shadow: none !important;
-      border-color: var(--glass-hairline) !important;
+      border-right: 1px solid var(--glass-hairline) !important;
     }
 
     :root[data-glass='true'] main:has(section[aria-labelledby="start-title"]) span[class*="surface-titlebar"] {
       background-color: var(--glass-pill-bg) !important;
-      border-radius: 9999px;
+      border: 1px solid var(--glass-hairline) !important;
     }
 
     :root[data-glass='true'] .settings-page > main .grid.grid-cols-3[class*="bg-background"] {
-      background-color: var(--glass-input-bg) !important;
+      background-color: var(--glass-subpanel-bg) !important;
       border-color: var(--glass-hairline) !important;
     }
 
-    /* GPU-only smooth aurora motion keyframes */
     @keyframes koharu-aurora-drift-1 {
       0% { transform: translate3d(-8%, -6%, 0) scale(1) rotate(0deg); }
       35% { transform: translate3d(14%, 6%, 0) scale(1.14) rotate(14deg); }
@@ -343,7 +394,7 @@ const injectionScript = `
       100% { transform: translate3d(-10%, -4%, 0) scale(1.05) rotate(-8deg); }
     }
 
-    /* Full-viewport Spotify Spicetify frosted aurora background */
+    /* Full-viewport Spotify / Apple Vision frosted aurora background */
     #koharu-aurora-bg {
       position: fixed;
       inset: 0;
@@ -353,91 +404,107 @@ const injectionScript = `
       user-select: none;
       background-color: #f4effb;
       background-image:
-        radial-gradient(circle at 18% 18%, rgba(236, 72, 153, 0.16), transparent 54%),
-        radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.16), transparent 52%),
-        radial-gradient(circle at 70% 85%, rgba(251, 146, 60, 0.14), transparent 52%),
-        radial-gradient(circle at 24% 82%, rgba(45, 212, 191, 0.14), transparent 52%);
+        radial-gradient(ellipse 90% 70% at 50% 25%, #faf5ff 0%, #f3ecfb 60%, #eee4f7 100%),
+        radial-gradient(circle at 18% 18%, rgba(236, 72, 153, 0.22), transparent 54%),
+        radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.20), transparent 52%),
+        radial-gradient(circle at 70% 85%, rgba(251, 146, 60, 0.18), transparent 52%),
+        radial-gradient(circle at 24% 82%, rgba(45, 212, 191, 0.18), transparent 52%);
     }
 
     .dark #koharu-aurora-bg,
     :root.dark #koharu-aurora-bg {
-      background-color: #0d0a1a;
+      background-color: #0b0718;
       background-image:
-        radial-gradient(circle at 16% 20%, rgba(192, 38, 211, 0.30), transparent 56%),
-        radial-gradient(circle at 84% 22%, rgba(56, 189, 248, 0.24), transparent 54%),
-        radial-gradient(circle at 72% 84%, rgba(244, 63, 94, 0.22), transparent 54%),
-        radial-gradient(circle at 22% 82%, rgba(20, 184, 166, 0.20), transparent 54%);
+        radial-gradient(ellipse 90% 70% at 50% 30%, #161033 0%, #0b0718 55%, #05030b 100%),
+        radial-gradient(circle at 18% 22%, rgba(217, 70, 239, 0.42), transparent 58%),
+        radial-gradient(circle at 82% 25%, rgba(14, 165, 233, 0.38), transparent 56%),
+        radial-gradient(circle at 75% 82%, rgba(245, 158, 11, 0.32), transparent 56%),
+        radial-gradient(circle at 22% 80%, rgba(20, 184, 166, 0.30), transparent 56%);
     }
 
     #koharu-aurora-orbs {
       position: absolute;
       inset: 0;
-      opacity: var(--aurora-intensity, 0.85);
+      opacity: var(--aurora-intensity, 0.90);
       transition: opacity 250ms ease !important;
     }
 
     #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb {
       position: absolute;
       border-radius: 9999px;
-      filter: blur(48px);
+      filter: blur(64px);
       will-change: transform;
       pointer-events: none;
     }
 
     #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-1 {
-      top: -20%;
-      left: -14%;
-      width: 66vmax;
-      height: 66vmax;
-      background: radial-gradient(circle at 45% 45%, rgba(232, 121, 249, 0.52) 0%, rgba(168, 85, 247, 0.28) 42%, transparent 74%);
+      top: -14%;
+      left: -10%;
+      width: 72vmax;
+      height: 72vmax;
+      background: radial-gradient(circle at 45% 45%, rgba(232, 121, 249, 0.58) 0%, rgba(168, 85, 247, 0.32) 42%, transparent 74%);
       animation: koharu-aurora-drift-1 var(--aurora-dur-1, 20s) ease-in-out infinite alternate !important;
     }
 
     #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-2 {
-      top: -16%;
-      right: -12%;
-      width: 64vmax;
-      height: 64vmax;
-      background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.48) 0%, rgba(129, 140, 248, 0.26) 44%, transparent 76%);
+      top: -10%;
+      right: -8%;
+      width: 70vmax;
+      height: 70vmax;
+      background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.52) 0%, rgba(129, 140, 248, 0.30) 44%, transparent 76%);
       animation: koharu-aurora-drift-2 var(--aurora-dur-2, 24s) ease-in-out infinite alternate !important;
     }
 
     #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-3 {
-      bottom: -20%;
-      right: 6%;
-      width: 62vmax;
-      height: 62vmax;
-      background: radial-gradient(circle at 50% 50%, rgba(251, 113, 133, 0.46) 0%, rgba(251, 191, 36, 0.24) 44%, transparent 76%);
+      bottom: -14%;
+      right: 2%;
+      width: 68vmax;
+      height: 68vmax;
+      background: radial-gradient(circle at 50% 50%, rgba(251, 113, 133, 0.50) 0%, rgba(251, 191, 36, 0.28) 44%, transparent 76%);
       animation: koharu-aurora-drift-3 var(--aurora-dur-3, 28s) ease-in-out infinite alternate !important;
     }
 
     #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-4 {
-      bottom: -16%;
-      left: -6%;
-      width: 58vmax;
-      height: 58vmax;
-      background: radial-gradient(circle at 50% 50%, rgba(45, 212, 191, 0.42) 0%, rgba(96, 165, 250, 0.22) 44%, transparent 76%);
+      bottom: -10%;
+      left: -4%;
+      width: 66vmax;
+      height: 66vmax;
+      background: radial-gradient(circle at 50% 50%, rgba(45, 212, 191, 0.46) 0%, rgba(96, 165, 250, 0.26) 44%, transparent 76%);
       animation: koharu-aurora-drift-4 var(--aurora-dur-4, 32s) ease-in-out infinite alternate !important;
+    }
+
+    #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-5 {
+      top: 15%;
+      left: 20%;
+      width: 65vmax;
+      height: 65vmax;
+      background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.38) 0%, rgba(56, 189, 248, 0.22) 45%, transparent 75%);
+      animation: koharu-aurora-drift-1 calc(var(--aurora-dur-1, 20s) * 1.5) ease-in-out infinite alternate-reverse !important;
     }
 
     .dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-1,
     :root.dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-1 {
-      background: radial-gradient(circle at 45% 45%, rgba(217, 70, 239, 0.72) 0%, rgba(147, 51, 234, 0.48) 38%, rgba(109, 40, 217, 0.16) 66%, transparent 78%);
+      background: radial-gradient(circle at 45% 45%, rgba(217, 70, 239, 0.78) 0%, rgba(168, 85, 247, 0.52) 36%, rgba(109, 40, 217, 0.22) 64%, transparent 78%);
     }
 
     .dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-2,
     :root.dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-2 {
-      background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.62) 0%, rgba(99, 102, 241, 0.46) 40%, rgba(59, 130, 246, 0.16) 68%, transparent 80%);
+      background: radial-gradient(circle at 50% 50%, rgba(14, 165, 233, 0.72) 0%, rgba(99, 102, 241, 0.52) 38%, rgba(59, 130, 246, 0.20) 66%, transparent 80%);
     }
 
     .dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-3,
     :root.dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-3 {
-      background: radial-gradient(circle at 50% 50%, rgba(244, 63, 94, 0.60) 0%, rgba(251, 146, 60, 0.36) 42%, rgba(245, 158, 11, 0.12) 68%, transparent 80%);
+      background: radial-gradient(circle at 50% 50%, rgba(244, 63, 94, 0.70) 0%, rgba(245, 158, 11, 0.48) 40%, rgba(239, 68, 68, 0.18) 66%, transparent 80%);
     }
 
     .dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-4,
     :root.dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-4 {
-      background: radial-gradient(circle at 50% 50%, rgba(20, 184, 166, 0.52) 0%, rgba(56, 189, 248, 0.32) 44%, rgba(139, 92, 246, 0.12) 68%, transparent 80%);
+      background: radial-gradient(circle at 50% 50%, rgba(20, 184, 166, 0.65) 0%, rgba(56, 189, 248, 0.42) 42%, rgba(139, 92, 246, 0.18) 66%, transparent 80%);
+    }
+
+    .dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-5,
+    :root.dark #koharu-aurora-bg #koharu-aurora-orbs .koharu-aurora-orb-5 {
+      background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.48) 0%, rgba(56, 189, 248, 0.30) 45%, transparent 75%);
     }
 
     #koharu-aurora-bg[data-aurora-paused='true'] #koharu-aurora-orbs .koharu-aurora-orb,
@@ -463,7 +530,7 @@ const injectionScript = `
       box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
     }
     .dark #koharu-glass-preview {
-      background: #0d0a1a;
+      background: #0b0718;
       box-shadow: 0 16px 40px rgba(6, 4, 14, 0.52), 0 2px 8px rgba(6, 4, 14, 0.32);
     }
     #koharu-glass-preview .koharu-preview-orbs {
@@ -483,7 +550,7 @@ const injectionScript = `
       left: -25px;
       width: 170px;
       height: 170px;
-      background: radial-gradient(circle, rgba(217, 70, 239, 0.65), rgba(147, 51, 234, 0.25) 55%, transparent 75%);
+      background: radial-gradient(circle, rgba(217, 70, 239, 0.75), rgba(147, 51, 234, 0.35) 55%, transparent 75%);
       animation: koharu-aurora-drift-1 var(--aurora-dur-1, 20s) ease-in-out infinite alternate !important;
     }
     #koharu-glass-preview .koharu-preview-orb-2 {
@@ -491,7 +558,7 @@ const injectionScript = `
       right: -25px;
       width: 170px;
       height: 170px;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.58), rgba(99, 102, 241, 0.24) 55%, transparent 75%);
+      background: radial-gradient(circle, rgba(14, 165, 233, 0.70), rgba(99, 102, 241, 0.32) 55%, transparent 75%);
       animation: koharu-aurora-drift-2 var(--aurora-dur-2, 24s) ease-in-out infinite alternate !important;
     }
     #koharu-glass-preview .koharu-preview-orb-3 {
@@ -499,7 +566,7 @@ const injectionScript = `
       left: 30%;
       width: 180px;
       height: 180px;
-      background: radial-gradient(circle, rgba(244, 63, 94, 0.52), rgba(251, 146, 60, 0.22) 55%, transparent 75%);
+      background: radial-gradient(circle, rgba(244, 63, 94, 0.65), rgba(245, 158, 11, 0.32) 55%, transparent 75%);
       animation: koharu-aurora-drift-3 var(--aurora-dur-3, 28s) ease-in-out infinite alternate !important;
     }
     #koharu-glass-preview .koharu-preview-orb-4 {
@@ -507,9 +574,8 @@ const injectionScript = `
       right: 25%;
       width: 170px;
       height: 170px;
-      background: radial-gradient(circle, rgba(45, 212, 191, 0.48), rgba(56, 189, 248, 0.22) 55%, transparent 75%);
+      background: radial-gradient(circle, rgba(20, 184, 166, 0.60), rgba(56, 189, 248, 0.30) 55%, transparent 75%);
       animation: koharu-aurora-drift-4 var(--aurora-dur-4, 32s) ease-in-out infinite alternate !important;
-    }
     }
     #koharu-glass-preview[data-aurora='false'] .koharu-preview-orb,
     #koharu-aurora-bg[data-aurora-paused='true'] ~ * #koharu-glass-preview .koharu-preview-orb {
@@ -529,11 +595,11 @@ const injectionScript = `
   const STORAGE_KEY = 'koharu_glass_settings';
   const DEFAULT_SETTINGS = {
     enabled: true,
-    blur: 20,
+    blur: 24,
     opacity: 0.78,
     animatedAurora: true,
     auroraSpeed: 1,
-    auroraIntensity: 0.85,
+    auroraIntensity: 0.90,
   };
 
   function clamp(val, min, max, fallback) {
@@ -603,6 +669,7 @@ const injectionScript = `
           '<div class="koharu-aurora-orb koharu-aurora-orb-2"></div>' +
           '<div class="koharu-aurora-orb koharu-aurora-orb-3"></div>' +
           '<div class="koharu-aurora-orb koharu-aurora-orb-4"></div>' +
+          '<div class="koharu-aurora-orb koharu-aurora-orb-5"></div>' +
         '</div>' +
         '<div id="koharu-aurora-noise"></div>';
       document.body.insertBefore(bg, document.body.firstChild);
@@ -628,12 +695,12 @@ const injectionScript = `
     }
     const panes = preview.querySelectorAll('[data-preview-pane="true"]');
     const isDark = document.documentElement.classList.contains('dark');
-    const panelAlpha = Math.min(0.7, Math.max(0.13, (s.opacity - 0.4) * 0.74 + 0.13));
+    const panelAlpha = Math.min(0.65, Math.max(0.18, (s.opacity - 0.4) * 0.65 + 0.18));
     const lightAlpha = Math.min(0.84, Math.max(0.24, (s.opacity - 0.4) * 0.78 + 0.22));
     const bgVal = s.enabled
-      ? (isDark ? 'rgba(22, 19, 36, ' + panelAlpha.toFixed(3) + ')' : 'rgba(255, 252, 255, ' + lightAlpha.toFixed(3) + ')')
+      ? (isDark ? 'rgba(20, 16, 36, ' + panelAlpha.toFixed(3) + ')' : 'rgba(255, 252, 255, ' + lightAlpha.toFixed(3) + ')')
       : (isDark ? '#0b0b0b' : '#ffffff');
-    const blurVal = s.enabled ? 'blur(' + s.blur + 'px) saturate(200%) contrast(102%)' : 'none';
+    const blurVal = s.enabled ? 'blur(' + s.blur + 'px) saturate(190%) contrast(102%)' : 'none';
     for (let i = 0; i < panes.length; i++) {
       panes[i].style.backgroundColor = bgVal;
       panes[i].style.backdropFilter = blurVal;
@@ -666,9 +733,11 @@ const injectionScript = `
     root.style.setProperty('--aurora-dur-4', (32 / speed).toFixed(2) + 's');
     if (s.enabled) {
       const isDark = root.classList.contains('dark') || (document.body && document.body.classList.contains('dark'));
-      root.style.setProperty('--workspace-background-rgb', isDark ? '13 10 26' : '243 239 250');
+      root.style.setProperty('--workspace-background-rgb', isDark ? '11 7 24' : '244 239 251');
+      root.style.setProperty('--surface-canvas', 'transparent');
     } else {
       root.style.removeProperty('--workspace-background-rgb');
+      root.style.removeProperty('--surface-canvas');
     }
     syncAuroraContainer(s);
     syncInjectedPreview(s);
@@ -684,6 +753,12 @@ const injectionScript = `
     updateAuroraPauseState();
   });
 
+  // Watch for theme switch (dark/light) on <html>
+  const themeObserver = new MutationObserver(function() {
+    applySettings(getSettings());
+  });
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
   // Initial apply (head phase + once body is ready)
   applySettings(getSettings());
   if (document.readyState === 'loading') {
@@ -692,51 +767,57 @@ const injectionScript = `
     });
   }
 
-  // 4. Legacy Unpatched Binary UI Injection
+  // 4. Injected Switch Markup Helper
   function renderSwitchMarkup(id, label, checked, disabled) {
-    const bg = checked ? 'var(--primary, #e11d48)' : 'var(--input, #333)';
-    const x = checked ? '15px' : '2px';
-    const opacity = disabled ? '0.5' : '1';
-    const cursor = disabled ? 'not-allowed' : 'pointer';
-    return '<button type="button" id="' + id + '" aria-label="' + label + '" role="switch" aria-checked="' + checked + '" ' +
-      (disabled ? 'disabled ' : '') +
-      'data-state="' + (checked ? 'checked' : 'unchecked') + '" ' +
-      'style="position: relative; display: inline-flex; height: 18.4px; width: 32px; flex-shrink: 0; cursor: ' + cursor + '; opacity: ' + opacity + '; align-items: center; border-radius: 9999px; border: 1px solid transparent; transition: all 0.2s; outline: none; background-color: ' + bg + ';">' +
-      '<span style="pointer-events: none; display: block; height: 14px; width: 14px; border-radius: 9999px; background-color: #fff; transition: transform 0.2s; transform: translateX(' + x + ');"></span>' +
-    '</button>';
+    const stateAttr = checked ? 'checked' : 'unchecked';
+    const bgClass = checked ? 'bg-primary' : 'bg-input';
+    const translateClass = checked ? 'translate-x-4' : 'translate-x-0';
+    const disabledAttr = disabled ? 'disabled' : '';
+    const opacityClass = disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer';
+    return \`
+      <button type="button" role="switch" id="\${id}" aria-label="\${label}" aria-checked="\${checked}" data-state="\${stateAttr}" \${disabledAttr}
+        class="group/switch focus-visible:border-ring focus-visible:ring-ring/50 peer inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent shadow-xs transition-all outline-none focus-visible:ring-[3px] \${bgClass} \${opacityClass}">
+        <span data-state="\${stateAttr}" class="pointer-events-none block size-4 rounded-full bg-background ring-0 transition-transform \${translateClass}"></span>
+      </button>
+    \`;
   }
 
-  function updateSwitchVisual(btn, checked, disabled) {
+  function updateSwitchDOM(btn, checked) {
+    if (!btn) return;
+    const thumb = btn.querySelector('span');
     btn.setAttribute('aria-checked', String(checked));
     btn.setAttribute('data-state', checked ? 'checked' : 'unchecked');
-    btn.disabled = Boolean(disabled);
-    btn.style.backgroundColor = checked ? 'var(--primary, #e11d48)' : 'var(--input, #333)';
-    btn.style.opacity = disabled ? '0.5' : '1';
-    btn.style.cursor = disabled ? 'not-allowed' : 'pointer';
-    if (btn.firstElementChild) {
-      btn.firstElementChild.style.transform = checked ? 'translateX(15px)' : 'translateX(2px)';
+    btn.classList.toggle('bg-primary', checked);
+    btn.classList.toggle('bg-input', !checked);
+    if (thumb) {
+      thumb.setAttribute('data-state', checked ? 'checked' : 'unchecked');
+      thumb.classList.toggle('translate-x-4', checked);
+      thumb.classList.toggle('translate-x-0', !checked);
     }
   }
 
-  let isCheckingUI = false;
-  function checkAndInjectUI() {
-    if (isCheckingUI) return;
-    isCheckingUI = true;
+  // 5. Inject Acrylic Settings Section into Appearance Settings Page
+  function tryInjectAcrylicSection() {
     try {
       const s = getSettings();
       if (document.body && s.enabled && !document.getElementById('koharu-aurora-bg')) {
         syncAuroraContainer(s);
       }
 
-      const settingsRoot = document.querySelector('.settings-page');
+      // Check if Settings dialog/page is in the DOM
+      const settingsRoot = document.querySelector('[data-slot="dialog-content"], main.settings-page, [role="dialog"], main:has(nav)');
       if (!settingsRoot) return;
 
-      // If acrylic glass section is already in DOM, NEVER mutate preview text or DOM here to avoid MutationObserver loop
-      if (document.getElementById('acrylic-glass-section')) {
-        return;
+      const existingSection = document.getElementById('acrylic-glass-section');
+      if (existingSection) {
+        if (!settingsRoot.contains(existingSection)) {
+          existingSection.remove();
+        } else {
+          return;
+        }
       }
 
-      // Check if we are on the Appearance tab (works across English & localized UIs) and avoid duplicating native controls
+      // Check if we are on the Appearance tab
       const pageText = settingsRoot.textContent || '';
       const navButtons = settingsRoot.querySelectorAll('nav button[data-active]');
       const activeNav = settingsRoot.querySelector('nav button[data-active="true"]');
@@ -818,57 +899,41 @@ const injectionScript = `
               </div>
               <div class="min-w-0 flex items-center gap-3">
                 <input type="range" id="acrylic-speed-slider" aria-label="Animation Speed" min="0.5" max="2.0" step="0.1" value="\${s.auroraSpeed}" \${auroraSubDisabled ? 'disabled' : ''}
-                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
                 <span id="acrylic-speed-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${s.auroraSpeed.toFixed(1)}x</span>
               </div>
             </div>
             <div class="grid grid-cols-[minmax(150px,0.9fr)_minmax(220px,1.1fr)] gap-6 py-3.5 items-center border-t border-border">
               <div>
-                <p class="text-[12px] font-medium">Glow Intensity</p>
-                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Control ambient glow vibrancy behind frosted panels (30% - 100%).</p>
+                <p class="text-[12px] font-medium">Aurora Intensity</p>
+                <p class="mt-0.5 text-[10px] leading-4 text-muted-foreground">Adjust brightness and opacity of ambient light orbs (30% - 100%).</p>
               </div>
               <div class="min-w-0 flex items-center gap-3">
-                <input type="range" id="acrylic-intensity-slider" aria-label="Glow Intensity" min="30" max="100" step="1" value="\${intensityPct}" \${auroraSubDisabled ? 'disabled' : ''}
-                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: \${auroraSubDisabled ? 'not-allowed' : 'pointer'}; opacity: \${auroraSubDisabled ? '0.5' : '1'}; height: 4px;">
+                <input type="range" id="acrylic-intensity-slider" aria-label="Aurora Intensity" min="30" max="100" step="1" value="\${intensityPct}" \${auroraSubDisabled ? 'disabled' : ''}
+                  style="flex: 1; accent-color: var(--primary, #e11d48); cursor: pointer; height: 4px;">
                 <span id="acrylic-intensity-text" class="text-[11px] font-mono w-12 text-right text-muted-foreground">\${intensityPct}%</span>
               </div>
             </div>
-          </div>
-          <div class="py-4 border-t border-border">
-            <div id="koharu-glass-preview" data-aurora="\${s.enabled && s.animatedAurora ? 'true' : 'false'}">
-              <div id="koharu-preview-orbs" class="koharu-preview-orbs" style="display: \${s.enabled && s.animatedAurora ? 'block' : 'none'}; opacity: \${s.auroraIntensity};">
-                <div class="koharu-preview-orb koharu-preview-orb-1"></div>
-                <div class="koharu-preview-orb koharu-preview-orb-2"></div>
-                <div class="koharu-preview-orb koharu-preview-orb-3"></div>
-                <div class="koharu-preview-orb koharu-preview-orb-4"></div>
+            <div class="py-3.5 border-t border-border">
+              <div class="mb-2 flex items-center justify-between">
+                <p class="text-[11px] font-medium text-muted-foreground">Live Material Preview</p>
+                <span id="koharu-preview-summary" class="text-[10px] font-mono text-muted-foreground"></span>
               </div>
-              <div style="position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);">
-                <div data-preview-pane="true" style="height: 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15); font-size: 9px; font-weight: 600;">
-                  <div style="display: flex; align-items: center; gap: 5px;">
-                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(244, 63, 94, 0.8);"></span>
-                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(251, 191, 36, 0.8);"></span>
-                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(52, 211, 153, 0.8);"></span>
-                    <span style="margin-left: 4px;">Koharu</span>
-                  </div>
-                  <span style="opacity: 0.65; font-size: 8.5px; font-weight: 500;">Apple iOS Material</span>
+              <div id="koharu-glass-preview" data-aurora="\${s.enabled && s.animatedAurora ? 'true' : 'false'}">
+                <div id="koharu-preview-orbs" class="koharu-preview-orbs" style="\${s.enabled && s.animatedAurora ? '' : 'display: none;'} opacity: \${s.auroraIntensity};">
+                  <div class="koharu-preview-orb koharu-preview-orb-1"></div>
+                  <div class="koharu-preview-orb koharu-preview-orb-2"></div>
+                  <div class="koharu-preview-orb koharu-preview-orb-3"></div>
+                  <div class="koharu-preview-orb koharu-preview-orb-4"></div>
                 </div>
-                <div style="display: flex; height: 76px;">
-                  <div data-preview-pane="true" style="width: 48px; border-right: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 4px; box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.1);">
-                    <div style="height: 24px; border-radius: 6px; border: 1px solid rgba(240, 123, 137, 0.5); background: rgba(240, 123, 137, 0.16); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.6);"></div>
-                    <div style="height: 24px; border-radius: 6px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));"></div>
+                <div class="relative z-10 grid grid-cols-2 gap-2.5">
+                  <div data-preview-pane="true" class="rounded-xl border border-white/20 p-2.5 shadow-sm">
+                    <p class="text-[11px] font-semibold text-foreground">Navigation Rail</p>
+                    <p class="mt-0.5 text-[9px] text-muted-foreground">Page thumbnail list</p>
                   </div>
-                  <div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 10px; opacity: 0.78; position: relative;">
-                    <!-- Floating mini Control Center capsule inside preview -->
-                    <div style="position: absolute; top: 6px; left: 8px; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.25); border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), 0 4px 10px rgba(0, 0, 0, 0.15);">
-                      <span style="width: 6px; height: 6px; border-radius: 2px; background: var(--primary, #e11d48);"></span>
-                      <span style="width: 6px; height: 6px; border-radius: 2px; background: currentColor; opacity: 0.35;"></span>
-                    </div>
-                    <span id="koharu-preview-summary" style="font-family: ui-monospace, monospace; text-align: center; padding: 0 4px;"></span>
-                  </div>
-                  <div data-preview-pane="true" style="width: 56px; border-left: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 5px; box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.1);">
-                    <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.25;"></div>
-                    <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.16; width: 75%;"></div>
-                    <div style="height: 18px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); margin-top: auto;"></div>
+                  <div data-preview-pane="true" class="rounded-xl border border-white/20 p-2.5 shadow-sm">
+                    <p class="text-[11px] font-semibold text-foreground">Inspector</p>
+                    <p class="mt-0.5 text-[9px] text-muted-foreground">Layer typography</p>
                   </div>
                 </div>
               </div>
@@ -880,92 +945,107 @@ const injectionScript = `
       sectionContainer.parentElement.appendChild(newSection);
       syncInjectedPreview(s);
 
-      // Event handlers
+      // Bind Event Listeners
       const toggleBtn = document.getElementById('acrylic-toggle-btn');
-      const subOptions = document.getElementById('acrylic-sub-options');
+      const auroraBtn = document.getElementById('acrylic-aurora-toggle-btn');
       const blurSlider = document.getElementById('acrylic-blur-slider');
-      const blurText = document.getElementById('acrylic-blur-text');
       const opacitySlider = document.getElementById('acrylic-opacity-slider');
-      const opacityText = document.getElementById('acrylic-opacity-text');
-      const auroraToggleBtn = document.getElementById('acrylic-aurora-toggle-btn');
       const speedSlider = document.getElementById('acrylic-speed-slider');
-      const speedText = document.getElementById('acrylic-speed-text');
       const intensitySlider = document.getElementById('acrylic-intensity-slider');
-      const intensityText = document.getElementById('acrylic-intensity-text');
+      const subOptions = document.getElementById('acrylic-sub-options');
 
-      function syncAuroraControlStates(cfg) {
-        const disabled = !cfg.enabled || !cfg.animatedAurora;
-        updateSwitchVisual(auroraToggleBtn, cfg.animatedAurora, !cfg.enabled);
-        speedSlider.disabled = disabled;
-        speedSlider.style.opacity = disabled ? '0.5' : '1';
-        speedSlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
-        intensitySlider.disabled = disabled;
-        intensitySlider.style.opacity = disabled ? '0.5' : '1';
-        intensitySlider.style.cursor = disabled ? 'not-allowed' : 'pointer';
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', function() {
+          const cur = getSettings();
+          const next = !cur.enabled;
+          cur.enabled = next;
+          saveSettings(cur);
+          updateSwitchDOM(toggleBtn, next);
+          if (subOptions) subOptions.style.display = next ? '' : 'none';
+          if (auroraBtn) {
+            auroraBtn.disabled = !next;
+            auroraBtn.classList.toggle('opacity-50', !next);
+            auroraBtn.classList.toggle('cursor-not-allowed', !next);
+          }
+        });
       }
 
-      toggleBtn.addEventListener('click', () => {
-        const cfg = getSettings();
-        cfg.enabled = !cfg.enabled;
-        saveSettings(cfg);
-        updateSwitchVisual(toggleBtn, cfg.enabled, false);
-        subOptions.style.display = cfg.enabled ? 'block' : 'none';
-        syncAuroraControlStates(cfg);
-      });
+      if (auroraBtn) {
+        auroraBtn.addEventListener('click', function() {
+          const cur = getSettings();
+          const next = !cur.animatedAurora;
+          cur.animatedAurora = next;
+          saveSettings(cur);
+          updateSwitchDOM(auroraBtn, next);
+          if (speedSlider) speedSlider.disabled = !next;
+          if (intensitySlider) intensitySlider.disabled = !next;
+        });
+      }
 
-      blurSlider.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        blurText.textContent = val + 'px';
-        const cfg = getSettings();
-        cfg.blur = val;
-        saveSettings(cfg);
-      });
+      if (blurSlider) {
+        blurSlider.addEventListener('input', function(e) {
+          const val = parseInt(e.target.value, 10);
+          const lbl = document.getElementById('acrylic-blur-text');
+          if (lbl) lbl.textContent = val + 'px';
+          const cur = getSettings();
+          cur.blur = val;
+          saveSettings(cur);
+        });
+      }
 
-      opacitySlider.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        opacityText.textContent = val + '%';
-        const cfg = getSettings();
-        cfg.opacity = val / 100;
-        saveSettings(cfg);
-      });
+      if (opacitySlider) {
+        opacitySlider.addEventListener('input', function(e) {
+          const val = parseInt(e.target.value, 10);
+          const lbl = document.getElementById('acrylic-opacity-text');
+          if (lbl) lbl.textContent = val + '%';
+          const cur = getSettings();
+          cur.opacity = val / 100;
+          saveSettings(cur);
+        });
+      }
 
-      auroraToggleBtn.addEventListener('click', () => {
-        const cfg = getSettings();
-        if (!cfg.enabled) return;
-        cfg.animatedAurora = !cfg.animatedAurora;
-        saveSettings(cfg);
-        syncAuroraControlStates(cfg);
-      });
+      if (speedSlider) {
+        speedSlider.addEventListener('input', function(e) {
+          const val = parseFloat(e.target.value);
+          const lbl = document.getElementById('acrylic-speed-text');
+          if (lbl) lbl.textContent = val.toFixed(1) + 'x';
+          const cur = getSettings();
+          cur.auroraSpeed = val;
+          saveSettings(cur);
+        });
+      }
 
-      speedSlider.addEventListener('input', (e) => {
-        const val = Math.round(parseFloat(e.target.value) * 10) / 10;
-        speedText.textContent = val.toFixed(1) + 'x';
-        const cfg = getSettings();
-        cfg.auroraSpeed = val;
-        saveSettings(cfg);
-      });
-
-      intensitySlider.addEventListener('input', (e) => {
-        const val = parseInt(e.target.value, 10);
-        intensityText.textContent = val + '%';
-        const cfg = getSettings();
-        cfg.auroraIntensity = val / 100;
-        saveSettings(cfg);
-      });
-    } finally {
-      isCheckingUI = false;
+      if (intensitySlider) {
+        intensitySlider.addEventListener('input', function(e) {
+          const val = parseInt(e.target.value, 10);
+          const lbl = document.getElementById('acrylic-intensity-text');
+          if (lbl) lbl.textContent = val + '%';
+          const cur = getSettings();
+          cur.auroraIntensity = val / 100;
+          saveSettings(cur);
+        });
+      }
+    } catch (e) {
+      console.warn('[koharu-acrylic] Error injecting settings section:', e);
     }
   }
 
-  // Periodic check & mutation observer
-  setInterval(checkAndInjectUI, 300);
-  const obs = new MutationObserver(checkAndInjectUI);
+  // 6. Observer for dynamic React route/modal mounting
+  const obs = new MutationObserver(function() {
+    tryInjectAcrylicSection();
+  });
   obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+  setTimeout(tryInjectAcrylicSection, 150);
+  setTimeout(tryInjectAcrylicSection, 600);
 })();
 </script>
 `;
 
 const patchedHtml = origHtml.replace('</head>', injectionScript + '</head>');
-console.log('Writing patched executable...');
-patchExe(bakExe, srcExe, patchedHtml);
-console.log('Done!');
+console.log('Original HTML size:', origHtml.length);
+console.log('Patched HTML size:', patchedHtml.length);
+
+const outExe = path.join(targetRelease, 'koharu.exe');
+console.log('Patching PE binary:', outExe);
+patchExe(bakExe, outExe, patchedHtml);
+console.log('Patched successfully!');
