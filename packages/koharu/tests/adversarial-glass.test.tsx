@@ -1,9 +1,12 @@
 import { act, render } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GlassSynchronizer } from '@/components/app/GlassSynchronizer'
+import { ToolBar } from '@/components/editor/ToolBar'
+import { queryClient } from '@/lib/queries'
 import {
   DEFAULT_GLASS_SETTINGS,
   GLASS_SETTINGS_STORAGE_KEY,
@@ -12,6 +15,7 @@ import {
   useKoharuStore,
   type GlassSettings,
 } from '@/lib/store'
+import { TooltipProvider } from '@koharu/ui/components/tooltip'
 
 describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite', () => {
   beforeEach(() => {
@@ -671,6 +675,12 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         '--surface-panel: color-mix(in srgb, rgb(255 253 255) calc(var(--glass-opacity) * 72%), transparent);',
       )
       expect(lightBlock).not.toContain('--surface-canvas')
+      expect(lightBlock).toContain(
+        '--glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35);',
+      )
+      expect(lightBlock).toContain(
+        '--shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);',
+      )
 
       const darkMatch = cssContent.match(/html\.dark:root\[data-glass=['"]true['"]\]\s*\{([^}]*)\}/s)
       expect(darkMatch).not.toBeNull()
@@ -689,15 +699,28 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       )
       expect(darkBlock).toContain('--muted-foreground: #c0bdd4;')
       expect(darkBlock).not.toContain('--surface-canvas')
+      expect(darkBlock).toContain(
+        '--glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);',
+      )
+      expect(darkBlock).toContain(
+        '--shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);',
+      )
     })
 
-    it('applies saturate(170%) frost to CanvasCommandBar and prevents nested glass/aside alpha compounding', () => {
+    it('applies saturate(200%) high-vibrancy frost and dual-edge specular rim to CanvasCommandBar and prevents nested glass/aside alpha compounding', () => {
       const commandBarMatch = cssContent.match(
         /\[data-glass=['"]true['"]\]\s+:is\(\.glass-surface,\s*main\s*>\s*header\[class\*=['"]surface-toolbar['"]\]\)\s*\{([^}]*)\}/s,
       )
       expect(commandBarMatch).not.toBeNull()
-      expect(commandBarMatch![1]).toContain('backdrop-filter: blur(var(--glass-blur)) saturate(170%);')
-      expect(commandBarMatch![1]).toContain('-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);')
+      expect(commandBarMatch![1]).toContain(
+        'backdrop-filter: blur(var(--glass-blur)) saturate(200%) contrast(102%);',
+      )
+      expect(commandBarMatch![1]).toContain(
+        '-webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) contrast(102%);',
+      )
+      expect(commandBarMatch![1]).toContain('var(--glass-rim')
+      expect(commandBarMatch![1]).toContain('inset 0 1px 1px 0 rgba(255, 255, 255, 0.75)')
+      expect(commandBarMatch![1]).toContain('inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15)')
 
       const nestedAsideMatch = cssContent.match(/\[data-glass=['"]true['"]\]\s+aside\s+aside\s*\{([^}]*)\}/s)
       expect(nestedAsideMatch).not.toBeNull()
@@ -750,6 +773,36 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       )
       expect(reducedMotionMatch).not.toBeNull()
       expect(reducedMotionMatch![1]).toContain('animation: none !important;')
+    })
+
+    it('renders ToolBar with Apple iOS Control Center capsule styling, specular rim, and active indicator', () => {
+      const { container } = render(
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <ToolBar />
+          </TooltipProvider>
+        </QueryClientProvider>,
+      )
+
+      const aside = container.querySelector('aside')
+      expect(aside).not.toBeNull()
+      expect(aside).toHaveClass('glass-surface')
+      expect(aside).toHaveClass('rounded-2xl')
+      expect(aside).toHaveClass('border-white/20')
+      expect(aside).toHaveClass('shadow-[var(--shadow-toolrail)]')
+      expect(aside).toHaveClass('ring-1')
+      expect(aside).toHaveClass('ring-white/10')
+
+      // Separator has Apple hairline styling
+      const separator = aside!.querySelector('span.h-px')
+      expect(separator).not.toBeNull()
+      expect(separator).toHaveClass('bg-white/15')
+
+      // Active tool button styling and active tool indicator
+      const activeIndicator = aside!.querySelector('[data-testid="active-tool-indicator"]')
+      expect(activeIndicator).not.toBeNull()
+      expect(activeIndicator).toHaveClass('bg-primary')
+      expect(activeIndicator).toHaveClass('rounded-full')
     })
   })
 })

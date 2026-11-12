@@ -254,26 +254,66 @@ describe('SettingsPage - Appearance Glass Controls', () => {
     expect(animatedOrbs[2]!.style.animation).toContain('koharu-aurora-drift-3 26s')
     expect(animatedOrbs[3]!.style.animation).toContain('koharu-aurora-drift-4 24s')
 
-    // Mini TitleBar uses scaled frosted panel blur & opacity; mini canvas stage uses 0.7x blur
-    const miniTitleBar = previewRoot!.querySelector<HTMLElement>('[style*="saturate(170%)"]')
+    // Apple HIG Glass Capsule preview card container with dual-edge specular rim
+    const previewCard = previewRoot!.querySelector<HTMLElement>('.rounded-2xl.border')
+    expect(previewCard).not.toBeNull()
+    expect(previewCard!.style.boxShadow).toContain('--glass-rim')
+
+    // Mini TitleBar uses scaled frosted panel with high vibrancy saturate(200%) contrast(102%)
+    const miniTitleBar = previewRoot!.querySelector<HTMLElement>('.h-6.border-b')
     expect(miniTitleBar).not.toBeNull()
-    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(170%)')
-    const miniCanvas = previewRoot!.querySelector<HTMLElement>('[style*="saturate(165%)"]')
+    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(200%) contrast(102%)')
+
+    // Mini Canvas uses 0.7x blur with high vibrancy saturate(200%) contrast(102%)
+    const miniCanvas = previewRoot!.querySelector<HTMLElement>('[style*="blur(14px)"]')
     expect(miniCanvas).not.toBeNull()
-    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(165%)')
+    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(200%) contrast(102%)')
+
+    // Mini ToolBar capsule styling
+    const miniToolBar = previewRoot!.querySelector<HTMLElement>('.rounded-xl.border-white\\/20')
+    expect(miniToolBar).not.toBeNull()
+    expect(miniToolBar!.style.boxShadow).toContain('--glass-rim')
+    expect(miniToolBar!.style.backdropFilter).toBe('blur(20px) saturate(200%) contrast(102%)')
 
     // Toggling animatedAurora off stops orb drift while preserving frosted panels
     fireEvent.click(screen.getByRole('switch', { name: 'Animated Aurora Background' }))
     for (const orb of animatedOrbs) {
       expect(orb.style.animation).toBe('none')
     }
-    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(170%)')
-    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(165%)')
+    expect(miniTitleBar!.style.backdropFilter).toBe('blur(20px) saturate(200%) contrast(102%)')
+    expect(miniCanvas!.style.backdropFilter).toBe('blur(14px) saturate(200%) contrast(102%)')
 
     // Toggling Acrylic Glass off switches shell back to opaque surface-sidebar and clears frost
     fireEvent.click(screen.getByRole('switch', { name: 'Acrylic Glass Theme' }))
     expect(section).toHaveClass('bg-[var(--surface-sidebar)]')
     expect(miniTitleBar!.style.backdropFilter).toBe('none')
-    expect(previewRoot!.querySelector('[style*="saturate(165%)"]')).toBeNull()
+    expect(previewRoot!.querySelector('[style*="saturate(200%)"]')).toBeNull()
+  })
+
+  it('renders GlassPreviewCard with Apple iOS Control Center capsule styling, dual-edge specular highlights, and mini-switches', () => {
+    const { container } = render(
+      <ThemeProvider attribute='class'>
+        <SettingsPage />
+      </ThemeProvider>,
+    )
+
+    const previewRoot = container.querySelector<HTMLElement>('.bg-\\[\\#f3effa\\]')
+    expect(previewRoot).not.toBeNull()
+
+    // Apple iOS HIG Glass Capsule Preview
+    const capsuleCard = previewRoot!.querySelector<HTMLElement>('.rounded-2xl.border')
+    expect(capsuleCard).not.toBeNull()
+    expect(capsuleCard!.style.boxShadow).toContain('0 16px 36px -6px rgba(0, 0, 0, 0.28)')
+    expect(capsuleCard!.style.boxShadow).toContain('--glass-rim')
+
+    // Floating Mini ToolBar Capsule
+    const miniToolBar = previewRoot!.querySelector<HTMLElement>('.rounded-xl.border-white\\/20')
+    expect(miniToolBar).not.toBeNull()
+    expect(miniToolBar!.style.boxShadow).toContain('0 8px 20px -4px rgba(0, 0, 0, 0.25)')
+    expect(miniToolBar!.style.boxShadow).toContain('--glass-rim')
+
+    // Control Center mini switches in Right Mini Inspector
+    const miniSwitches = previewRoot!.querySelectorAll('.rounded-full.bg-primary')
+    expect(miniSwitches.length).toBeGreaterThan(0)
   })
 })

@@ -101,11 +101,12 @@
   --shadow-toolrail: 0 10px 28px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.35);
 }
 
-/* Luminous Spicetify frosted-aurora token overrides (higher specificity than base test blocks) */
+/* Apple HIG frosted-aurora Material token overrides */
 html[data-glass='true']:not(.dark) {
   --glass-border: rgb(255 255 255 / 0.58);
   --glass-specular: rgb(255 255 255 / 0.78);
   --glass-edge: rgb(20 16 38 / 0.06);
+  --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
   --surface-titlebar: color-mix(in srgb, rgb(255 250 255) calc(var(--glass-opacity) * 68%), transparent);
   --surface-toolbar: color-mix(in srgb, rgb(255 252 255) calc(var(--glass-opacity) * 66%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -116,13 +117,14 @@ html[data-glass='true']:not(.dark) {
   --input: rgb(22 18 36 / 0.14);
   --muted: rgb(244 240 252 / 0.56);
   --secondary: rgb(255 255 255 / 0.54);
-  --shadow-toolrail: 0 10px 28px rgb(18 14 34 / 0.14), 0 1px 3px rgb(18 14 34 / 0.08);
+  --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
 }
 
 html.dark:root[data-glass='true'] {
   --glass-border: rgb(255 255 255 / 0.14);
   --glass-specular: rgb(255 255 255 / 0.12);
   --glass-edge: rgb(255 255 255 / 0.08);
+  --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   --surface-titlebar: color-mix(in srgb, rgb(22 19 36) calc(var(--glass-opacity) * 46%), transparent);
   --surface-toolbar: color-mix(in srgb, rgb(18 16 30) calc(var(--glass-opacity) * 44%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -139,7 +141,7 @@ html.dark:root[data-glass='true'] {
   --accent-foreground: #ffd6dd;
   --border: rgb(255 255 255 / 0.12);
   --input: rgb(255 255 255 / 0.16);
-  --shadow-toolrail: 0 12px 32px rgb(6 4 14 / 0.42), 0 1px 4px rgb(6 4 14 / 0.28);
+  --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
   --shadow-floating: 0 16px 40px rgb(6 4 14 / 0.52), 0 2px 8px rgb(6 4 14 / 0.32);
 }
 
@@ -175,11 +177,10 @@ html.dark:root[data-glass='true'] {
   }
 
   [data-glass='true'] :is(.glass-surface, main > header[class*='surface-toolbar']) {
-    backdrop-filter: blur(var(--glass-blur)) saturate(170%);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(200%) contrast(102%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%) contrast(102%);
     box-shadow:
-      inset 0 1px 0 0 var(--glass-specular, rgb(255 255 255 / 0.12)),
-      inset 0 0 0 1px var(--glass-edge, rgb(255 255 255 / 0.08)),
+      var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)),
       var(--tw-shadow, 0 0 transparent);
   }
 

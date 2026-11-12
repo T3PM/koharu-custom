@@ -62,11 +62,13 @@ export function ToolBar() {
   const hasBrush = isBrushTool(active)
 
   return (
-    <aside className='glass-surface absolute top-3 left-3 z-20 flex w-11 flex-col rounded-2xl border border-border bg-[var(--surface-floating)] p-1 shadow-[var(--shadow-toolrail)]'>
+    <aside className='glass-surface absolute top-3 left-3 z-20 flex w-11 flex-col rounded-2xl border border-white/20 bg-[var(--surface-floating)] p-1 shadow-[var(--shadow-toolrail)] ring-1 ring-white/10 dark:border-white/10 dark:ring-white/5'>
       <div className='flex flex-col items-center py-0.5'>
         {tools.map(([tool, Icon], index) => (
           <div key={tool} className='contents'>
-            {index === tools.length - 1 && <span className='my-1 h-px w-5 bg-border' />}
+            {index === tools.length - 1 && (
+              <span className='my-1 h-px w-5 bg-white/15 dark:bg-white/10' />
+            )}
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -77,12 +79,19 @@ export function ToolBar() {
                     disabled={!page}
                     aria-label={t(`tools.${tool}`)}
                     data-active={active === tool}
-                    className='relative text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-30 data-[active=true]:bg-accent data-[active=true]:text-accent-foreground'
+                    className='relative size-8 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-30 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:shadow-[0_2px_8px_rgba(0,0,0,0.18),inset_0_1px_1px_rgba(255,255,255,0.35)]'
                     onClick={() => setTool(tool)}
                   />
                 }
               >
                 <Icon className='size-4' />
+                {active === tool && (
+                  <span
+                    aria-hidden='true'
+                    data-testid='active-tool-indicator'
+                    className='absolute -left-1 top-1/2 h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-primary shadow-xs'
+                  />
+                )}
               </TooltipTrigger>
               <TooltipContent side='right'>
                 {t(`tools.${tool}`)}
@@ -94,7 +103,7 @@ export function ToolBar() {
       </div>
 
       {hasBrush && (
-        <div className='flex flex-col items-center gap-1 border-t border-border/80 py-1.5'>
+        <div className='flex flex-col items-center gap-1 border-t border-white/15 py-1.5 dark:border-white/10'>
           {active === 'draw' && (
             <ColorWell value={brush.color} onChange={(color) => setBrush({ ...brush, color })} />
           )}

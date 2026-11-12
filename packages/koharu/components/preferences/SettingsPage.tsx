@@ -537,8 +537,8 @@ function GlassPreviewCard({
   const auroraActive = enabled && animatedAurora
   const previewPanelPercent = Math.round(opacityPercent * 0.56)
   const frostedStyle = {
-    backdropFilter: enabled ? `blur(${blur}px) saturate(170%)` : 'none',
-    WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(170%)` : 'none',
+    backdropFilter: enabled ? `blur(${blur}px) saturate(200%) contrast(102%)` : 'none',
+    WebkitBackdropFilter: enabled ? `blur(${blur}px) saturate(200%) contrast(102%)` : 'none',
     backgroundColor: enabled
       ? `color-mix(in srgb, var(--card) ${previewPanelPercent}%, transparent)`
       : 'var(--card)',
@@ -606,20 +606,20 @@ function GlassPreviewCard({
           </div>
         </div>
 
-        {/* Realistic dark/light frosted mini-workspace mockup */}
+        {/* Apple iOS HIG Glass Capsule Preview */}
         <div
-          className='relative overflow-hidden rounded-xl border shadow-lg'
+          className='relative overflow-hidden rounded-2xl border transition-all duration-300'
           style={{
             borderColor: enabled ? 'var(--glass-border)' : 'var(--border)',
             boxShadow: enabled
-              ? '0 12px 32px 0 rgba(6, 4, 14, 0.24), inset 0 1px 0 0 rgba(255, 255, 255, 0.14)'
+              ? '0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12), var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35))'
               : undefined,
           }}
         >
           {/* Mini TitleBar */}
           <div
             aria-hidden='true'
-            className='flex h-6 items-center justify-between border-b border-border/50 px-3'
+            className='flex h-6 items-center justify-between border-b border-white/15 px-3 dark:border-white/10'
             style={frostedStyle}
           >
             <div className='flex items-center gap-1.5'>
@@ -637,14 +637,14 @@ function GlassPreviewCard({
           <div aria-hidden='true' className='flex h-24'>
             {/* Left Mini PageRail */}
             <div
-              className='flex w-14 shrink-0 flex-col gap-1.5 border-r border-border/50 p-1.5'
+              className='flex w-14 shrink-0 flex-col gap-1.5 border-r border-white/15 p-1.5 dark:border-white/10'
               style={frostedStyle}
             >
-              <div className='h-8 rounded border border-primary/40 bg-primary/15 p-1'>
-                <div className='h-full w-full rounded-[2px] bg-background/70' />
+              <div className='h-8 rounded-lg border border-primary/40 bg-primary/15 p-1'>
+                <div className='h-full w-full rounded-[3px] bg-background/70 shadow-xs' />
               </div>
-              <div className='h-8 rounded border border-border/60 bg-foreground/5 p-1'>
-                <div className='h-full w-full rounded-[2px] bg-background/50' />
+              <div className='h-8 rounded-lg border border-border/60 bg-foreground/5 p-1'>
+                <div className='h-full w-full rounded-[3px] bg-background/50' />
               </div>
             </div>
 
@@ -657,53 +657,78 @@ function GlassPreviewCard({
               style={
                 enabled
                   ? {
-                      backdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(165%)`,
-                      WebkitBackdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(165%)`,
+                      backdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(200%) contrast(102%)`,
+                      WebkitBackdropFilter: `blur(${Math.round(blur * 0.7)}px) saturate(200%) contrast(102%)`,
                     }
                   : undefined
               }
             >
-              {/* Floating Mini ToolBar Pill */}
+              {/* Floating Mini ToolBar Capsule */}
               <div
-                className='absolute top-2 left-2 flex flex-col gap-1 rounded-lg border border-border/60 p-1 shadow-sm'
-                style={frostedStyle}
+                className='absolute top-2 left-2 flex flex-col gap-1 rounded-xl border border-white/20 p-1 shadow-md dark:border-white/10'
+                style={{
+                  ...frostedStyle,
+                  boxShadow: enabled
+                    ? '0 8px 20px -4px rgba(0, 0, 0, 0.25), var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35))'
+                    : undefined,
+                }}
               >
-                <span className='size-2 rounded-xs bg-primary/70' />
+                <span className='size-2 rounded-xs bg-primary shadow-xs' />
                 <span className='size-2 rounded-xs bg-foreground/25' />
                 <span className='size-2 rounded-xs bg-foreground/25' />
               </div>
 
               {/* Crisp Mini Comic Page */}
-              <div className='flex h-18 w-14 flex-col gap-1 rounded border border-border/80 bg-white p-1.5 shadow-sm dark:bg-zinc-900'>
-                <div className='flex h-7 items-center justify-end rounded-[2px] border border-zinc-300 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800'>
+              <div className='flex h-18 w-14 flex-col gap-1 rounded-lg border border-border/80 bg-white p-1.5 shadow-sm dark:bg-zinc-900'>
+                <div className='flex h-7 items-center justify-end rounded-[3px] border border-zinc-300 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-800'>
                   <span className='h-3 w-4 rounded-full border border-zinc-400 bg-white dark:border-zinc-500 dark:bg-zinc-900' />
                 </div>
                 <div className='grid flex-1 grid-cols-2 gap-1'>
-                  <div className='rounded-[2px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
-                  <div className='rounded-[2px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
+                  <div className='rounded-[3px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
+                  <div className='rounded-[3px] border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800' />
                 </div>
               </div>
             </div>
 
-            {/* Right Mini Inspector */}
+            {/* Right Mini Inspector with Control Center Mini-Switches */}
             <div
-              className='flex w-22 shrink-0 flex-col gap-1.5 border-l border-border/50 p-2'
+              className='flex w-22 shrink-0 flex-col justify-between border-l border-white/15 p-2 dark:border-white/10'
               style={frostedStyle}
             >
-              <div className='h-2 w-10 rounded-full bg-foreground/20' />
-              <div className='h-4 rounded border border-border/60 bg-foreground/5' />
-              <div className='h-2 w-12 rounded-full bg-primary/35' />
-              <div className='h-4 rounded border border-border/60 bg-foreground/5' />
+              <div className='flex flex-col gap-1.5'>
+                <div className='h-2 w-10 rounded-full bg-foreground/20' />
+                {/* Control Center Mini-Switch Active */}
+                <div className='flex items-center justify-between gap-1'>
+                  <div className='h-1.5 w-7 rounded-full bg-foreground/20' />
+                  <div className='flex h-3 w-5.5 items-center justify-end rounded-full bg-primary p-0.5 shadow-xs'>
+                    <div className='size-2 rounded-full bg-white shadow-xs' />
+                  </div>
+                </div>
+                {/* Control Center Mini-Switch Inactive */}
+                <div className='flex items-center justify-between gap-1'>
+                  <div className='h-1.5 w-6 rounded-full bg-foreground/15' />
+                  <div className='flex h-3 w-5.5 items-center justify-start rounded-full bg-foreground/20 p-0.5'>
+                    <div className='size-2 rounded-full bg-white/90 shadow-xs' />
+                  </div>
+                </div>
+              </div>
+              {/* Secondary Mini-Switch */}
+              <div className='flex items-center justify-between gap-1'>
+                <div className='h-1.5 w-5 rounded-full bg-primary/40' />
+                <div className='flex h-3 w-5.5 items-center justify-end rounded-full bg-primary/75 p-0.5 shadow-xs'>
+                  <div className='size-2 rounded-full bg-white shadow-xs' />
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Live Status Footer */}
           <div
-            className='flex items-center justify-between gap-4 border-t border-border/50 px-3.5 py-2.5'
+            className='flex items-center justify-between gap-4 border-t border-white/15 px-3.5 py-2.5 dark:border-white/10'
             style={frostedStyle}
           >
             <div className='flex items-center gap-2.5'>
-              <div className='flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary'>
+              <div className='flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs'>
                 <Sparkles className='size-4' />
               </div>
               <div>
@@ -725,7 +750,7 @@ function GlassPreviewCard({
                 className={cn(
                   'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium tracking-wide uppercase',
                   enabled
-                    ? 'border border-primary/30 bg-primary/20 text-primary'
+                    ? 'border border-primary/30 bg-primary/20 text-primary shadow-xs'
                     : 'bg-muted text-muted-foreground',
                 )}
               >

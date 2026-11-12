@@ -54,8 +54,13 @@ const injectionScript = `
 
       --glass-hairline: rgba(17, 17, 28, 0.09);
       --glass-hairline-strong: rgba(17, 17, 28, 0.15);
-      --glass-specular: rgba(255, 255, 255, 0.72);
+      --glass-specular-top: rgba(255, 255, 255, 0.75);
+      --glass-specular-bottom: rgba(255, 255, 255, 0.15);
+      --glass-specular: rgba(255, 255, 255, 0.75);
+      --glass-edge: rgba(255, 255, 255, 0.35);
+      --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
       --glass-border: var(--glass-hairline);
+      --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
 
       --surface-titlebar: var(--glass-titlebar-bg);
       --surface-sidebar: var(--glass-panel-bg);
@@ -87,8 +92,13 @@ const injectionScript = `
 
       --glass-hairline: rgba(255, 255, 255, 0.12);
       --glass-hairline-strong: rgba(255, 255, 255, 0.18);
-      --glass-specular: rgba(255, 255, 255, 0.14);
+      --glass-specular-top: rgba(255, 255, 255, 0.28);
+      --glass-specular-bottom: rgba(255, 255, 255, 0.05);
+      --glass-specular: rgba(255, 255, 255, 0.28);
+      --glass-edge: rgba(255, 255, 255, 0.14);
+      --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
       --glass-border: var(--glass-hairline);
+      --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
 
       --muted-foreground: #c0bdd0;
       --surface-titlebar: var(--glass-titlebar-bg);
@@ -106,22 +116,29 @@ const injectionScript = `
       background-color: transparent !important;
     }
 
-    /* Top TitleBar */
+    /* Top TitleBar / Navigation Bar */
     :root[data-glass='true'] header[data-tauri-drag-region] {
       background-color: var(--glass-titlebar-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
-      border-bottom: 1px solid var(--glass-hairline) !important;
-      box-shadow: inset 0 1px 0 0 var(--glass-specular) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
     }
 
-    /* CanvasCommandBar & StatusBar */
-    :root[data-glass='true'] header[class*="surface-toolbar"],
+    /* CanvasCommandBar Navigation Bar & StatusBar */
+    :root[data-glass='true'] header[class*="surface-toolbar"] {
+      background-color: var(--glass-toolbar-bg) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
+    }
+
     :root[data-glass='true'] footer[class*="surface-toolbar"],
     :root[data-glass='true'] footer {
       background-color: var(--glass-toolbar-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
       border-color: var(--glass-hairline) !important;
     }
 
@@ -137,10 +154,10 @@ const injectionScript = `
     :root[data-glass='true'] [data-slot="resizable-panel"] > aside,
     :root[data-glass='true'] .settings-page > nav {
       background-color: var(--glass-panel-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
       border-color: var(--glass-hairline) !important;
-      box-shadow: inset 0 1px 0 0 var(--glass-specular) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
     }
 
     /* Prevent nested alpha & backdrop-filter stacking (e.g., RightSidebar <aside> -> Inspector <aside>, PageRail inner elements) */
@@ -181,10 +198,16 @@ const injectionScript = `
     :root[data-glass='true'] aside[aria-label],
     :root[data-glass='true'] .glass-surface {
       background-color: var(--glass-floating-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(175%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(175%) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
       border-color: var(--glass-hairline-strong) !important;
-      box-shadow: inset 0 1px 0 0 var(--glass-specular), var(--shadow-toolrail) !important;
+      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+    }
+
+    /* Control Center floating capsule: style floating main aside (ToolBar) */
+    :root[data-glass='true'] main aside {
+      border-radius: 1rem !important; /* rounded-2xl */
+      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
     }
 
     /* Popovers, dropdown menus, menubar menus, select popups, and dialogs */
@@ -197,9 +220,10 @@ const injectionScript = `
     :root[data-glass='true'] [data-slot="dialog-content"],
     :root[data-glass='true'] [data-slot="alert-dialog-content"] {
       background-color: var(--glass-popover-bg) !important;
-      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
-      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(170%) !important;
+      backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(200%) contrast(102%) !important;
       border-color: var(--glass-hairline-strong) !important;
+      box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
     }
 
     :root[data-glass='true'] [data-slot="select-scroll-up-button"],
@@ -221,7 +245,7 @@ const injectionScript = `
       background-color: var(--glass-canvas-bg) !important;
       backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
       -webkit-backdrop-filter: blur(calc(var(--glass-blur, 20px) * 0.65)) saturate(155%) !important;
-      box-shadow: inset 0 1px 0 0 var(--glass-specular) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)) !important;
     }
 
     :root[data-glass='true'] div[tabindex="0"]:has(> div.pointer-events-none.inset-0.grid.place-items-center) > canvas[data-testid="webgpu-canvas"] {
@@ -243,7 +267,7 @@ const injectionScript = `
     }
 
     :root[data-glass='true'] .settings-page > main {
-      box-shadow: inset 0 1px 0 0 var(--glass-specular), var(--shadow-content) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top, rgba(255, 255, 255, 0.75)), inset 0 -1px 1px 0 var(--glass-specular-bottom, rgba(255, 255, 255, 0.15)), var(--shadow-content) !important;
     }
 
     :root[data-glass='true'] .settings-page > main > header {
@@ -416,13 +440,15 @@ const injectionScript = `
     #koharu-glass-preview {
       position: relative;
       overflow: hidden;
-      border-radius: 14px;
+      border-radius: 16px;
       border: 1px solid var(--glass-hairline, rgba(255, 255, 255, 0.12));
       padding: 14px;
       background: #f4effb;
+      box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
     }
     .dark #koharu-glass-preview {
       background: #0d0a1a;
+      box-shadow: 0 16px 40px rgba(6, 4, 14, 0.52), 0 2px 8px rgba(6, 4, 14, 0.32);
     }
     #koharu-glass-preview .koharu-preview-orbs {
       position: absolute;
@@ -459,6 +485,15 @@ const injectionScript = `
       height: 180px;
       background: radial-gradient(circle, rgba(244, 63, 94, 0.52), rgba(251, 146, 60, 0.22) 55%, transparent 75%);
       animation: koharu-aurora-drift-3 var(--aurora-dur-3, 28s) ease-in-out infinite alternate !important;
+    }
+    #koharu-glass-preview .koharu-preview-orb-4 {
+      bottom: -30px;
+      right: 25%;
+      width: 170px;
+      height: 170px;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.48), rgba(56, 189, 248, 0.22) 55%, transparent 75%);
+      animation: koharu-aurora-drift-4 var(--aurora-dur-4, 32s) ease-in-out infinite alternate !important;
+    }
     }
     #koharu-glass-preview[data-aurora='false'] .koharu-preview-orb,
     #koharu-aurora-bg[data-aurora-paused='true'] ~ * #koharu-glass-preview .koharu-preview-orb {
@@ -582,7 +617,7 @@ const injectionScript = `
     const bgVal = s.enabled
       ? (isDark ? 'rgba(22, 19, 36, ' + panelAlpha.toFixed(3) + ')' : 'rgba(255, 252, 255, ' + lightAlpha.toFixed(3) + ')')
       : (isDark ? '#0b0b0b' : '#ffffff');
-    const blurVal = s.enabled ? 'blur(' + s.blur + 'px) saturate(170%)' : 'none';
+    const blurVal = s.enabled ? 'blur(' + s.blur + 'px) saturate(200%) contrast(102%)' : 'none';
     for (let i = 0; i < panes.length; i++) {
       panes[i].style.backgroundColor = bgVal;
       panes[i].style.backdropFilter = blurVal;
@@ -783,21 +818,32 @@ const injectionScript = `
                 <div class="koharu-preview-orb koharu-preview-orb-1"></div>
                 <div class="koharu-preview-orb koharu-preview-orb-2"></div>
                 <div class="koharu-preview-orb koharu-preview-orb-3"></div>
+                <div class="koharu-preview-orb koharu-preview-orb-4"></div>
               </div>
-              <div style="position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));">
-                <div data-preview-pane="true" style="height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); font-size: 9px; font-weight: 600;">
-                  <span>Koharu</span>
-                  <span style="opacity: 0.6;">Aurora Preview</span>
+              <div style="position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); box-shadow: var(--glass-rim, inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35)), 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);">
+                <div data-preview-pane="true" style="height: 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15); font-size: 9px; font-weight: 600;">
+                  <div style="display: flex; align-items: center; gap: 5px;">
+                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(244, 63, 94, 0.8);"></span>
+                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(251, 191, 36, 0.8);"></span>
+                    <span style="width: 7px; height: 7px; border-radius: 50%; background: rgba(52, 211, 153, 0.8);"></span>
+                    <span style="margin-left: 4px;">Koharu</span>
+                  </div>
+                  <span style="opacity: 0.65; font-size: 8.5px; font-weight: 500;">Apple iOS Material</span>
                 </div>
-                <div style="display: flex; height: 74px;">
-                  <div data-preview-pane="true" style="width: 48px; border-right: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 4px;">
-                    <div style="height: 24px; border-radius: 4px; border: 1px solid rgba(240, 123, 137, 0.5); background: rgba(240, 123, 137, 0.14);"></div>
-                    <div style="height: 24px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));"></div>
+                <div style="display: flex; height: 76px;">
+                  <div data-preview-pane="true" style="width: 48px; border-right: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 4px; box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.1);">
+                    <div style="height: 24px; border-radius: 6px; border: 1px solid rgba(240, 123, 137, 0.5); background: rgba(240, 123, 137, 0.16); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.6);"></div>
+                    <div style="height: 24px; border-radius: 6px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12));"></div>
                   </div>
-                  <div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 10px; opacity: 0.78;">
-                    <span id="koharu-preview-summary" style="font-family: ui-monospace, monospace;"></span>
+                  <div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 10px; opacity: 0.78; position: relative;">
+                    <!-- Floating mini Control Center capsule inside preview -->
+                    <div style="position: absolute; top: 6px; left: 8px; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; background: rgba(255, 255, 255, 0.25); border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), 0 4px 10px rgba(0, 0, 0, 0.15);">
+                      <span style="width: 6px; height: 6px; border-radius: 2px; background: var(--primary, #e11d48);"></span>
+                      <span style="width: 6px; height: 6px; border-radius: 2px; background: currentColor; opacity: 0.35;"></span>
+                    </div>
+                    <span id="koharu-preview-summary" style="font-family: ui-monospace, monospace; text-align: center; padding: 0 4px;"></span>
                   </div>
-                  <div data-preview-pane="true" style="width: 56px; border-left: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 5px;">
+                  <div data-preview-pane="true" style="width: 56px; border-left: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); padding: 6px; display: flex; flex-direction: column; gap: 5px; box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.1);">
                     <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.25;"></div>
                     <div style="height: 6px; border-radius: 3px; background: currentColor; opacity: 0.16; width: 75%;"></div>
                     <div style="height: 18px; border-radius: 4px; border: 1px solid var(--glass-hairline, rgba(255,255,255,0.12)); margin-top: auto;"></div>
