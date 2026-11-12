@@ -20,40 +20,27 @@ const origHtml = zlib.brotliDecompressSync(origSlice).toString('utf8');
 const injectionScript = `
 <script id="koharu-acrylic-runtime">
 (function() {
-  // WebGPU Canvas Transparency Hook
-  // Forces WebGPU context alphaMode to 'premultiplied' and clears to transparent [0, 0, 0, 0]
-  // so the animated aurora shines through the canvas workspace while manga page artwork stays 100% opaque.
+  // WebGPU Canvas Transparency & Texture Integrity Handler
+  // Ensures manga page textures (1.webp, etc.) render completely opaque, crisp, and vivid.
+  // Preserves native swapchain texture presentation without interfering with WebGPU render pass clearing.
+  // Canvas element visibility is controlled smoothly by React (opacity-0 when no page is loaded to reveal the animated aurora,
+  // opacity-100 when a page is open, with a seamless --workspace-background-rgb pasteboard matching the aurora background).
   try {
     if (typeof GPUCanvasContext !== 'undefined' && GPUCanvasContext.prototype) {
       const origConfigure = GPUCanvasContext.prototype.configure;
       GPUCanvasContext.prototype.configure = function(descriptor) {
         if (descriptor) {
-          try { descriptor.alphaMode = 'premultiplied'; } catch (_) {}
+          try {
+            // Guarantee WebGPU swapchain renders completely opaque and crisp,
+            // preventing D3D12/CEF swapchain compositing from washing out or clearing manga page artwork.
+            descriptor.alphaMode = 'opaque';
+          } catch (_) {}
         }
         return origConfigure.call(this, descriptor);
       };
     }
-    if (typeof GPUCommandEncoder !== 'undefined' && GPUCommandEncoder.prototype) {
-      const origBeginRenderPass = GPUCommandEncoder.prototype.beginRenderPass;
-      GPUCommandEncoder.prototype.beginRenderPass = function(descriptor) {
-        if (descriptor && descriptor.colorAttachments) {
-          try {
-            for (const att of descriptor.colorAttachments) {
-              if (att && att.loadOp === 'clear' && att.clearValue) {
-                if (Array.isArray(att.clearValue)) {
-                  att.clearValue = [0, 0, 0, 0];
-                } else if (typeof att.clearValue === 'object') {
-                  att.clearValue = { r: 0, g: 0, b: 0, a: 0 };
-                }
-              }
-            }
-          } catch (_) {}
-        }
-        return origBeginRenderPass.call(this, descriptor);
-      };
-    }
   } catch (e) {
-    console.warn('[koharu-acrylic] WebGPU transparency hook error:', e);
+    console.warn('[koharu-acrylic] WebGPU transparency handler notice:', e);
   }
 
   // 1. Inject Styles (defeating * { animation: none !important; } and opaque dark tokens in 273xgo7wei_d5.css)
@@ -164,11 +151,54 @@ const injectionScript = `
 
     /* Top TitleBar / Navigation Bar */
     :root[data-glass='true'] header[data-tauri-drag-region] {
+      margin: 8px 12px 4px 12px !important;
+      border-radius: 16px !important;
+      overflow: hidden !important;
       background-color: var(--glass-titlebar-bg) !important;
       backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
       -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
-      border-bottom: 1px solid var(--glass-hairline) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: var(--glass-rim), 0 8px 24px -4px rgba(0, 0, 0, 0.25) !important;
+    }
+
+    /* Resizable panel group & floating island layout */
+    :root[data-glass='true'] [data-panel-group-id="editor"],
+    :root[data-glass='true'] [data-slot="resizable-panel-group"] {
+      padding: 6px 12px 12px 12px !important;
+      background-color: transparent !important;
+      box-sizing: border-box !important;
+    }
+
+    :root[data-glass='true'] [data-slot="resizable-handle"],
+    :root[data-glass='true'] [data-panel-resize-handle-id] {
+      width: 8px !important;
+      background-color: transparent !important;
+      border: none !important;
+    }
+
+    :root[data-glass='true'] [data-slot="resizable-panel"] {
+      background-color: transparent !important;
+      border: none !important;
+    }
+
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="pages"],
+    :root[data-glass='true'] [data-panel][id="pages"] {
+      padding-right: 6px !important;
+    }
+
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="canvas"],
+    :root[data-glass='true'] [data-panel][id="canvas"] {
+      padding-left: 6px !important;
+      padding-right: 6px !important;
+    }
+
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="inspector"],
+    :root[data-glass='true'] [data-panel][id="inspector"] {
+      padding-left: 6px !important;
+    }
+
+    :root[data-glass='true'] .workspace-corner-mask::before {
+      display: none !important;
     }
 
     /* CanvasCommandBar Navigation Bar & StatusBar */
@@ -195,21 +225,89 @@ const injectionScript = `
       background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
-      border-color: var(--glass-hairline) !important;
+      border: none !important;
+      box-shadow: none !important;
     }
 
+    /* Left Sidebar (PageRail) floating island */
     :root[data-glass='true'] [data-panel][id="pages"] aside:not(aside aside),
-    :root[data-glass='true'] [data-panel][id="inspector"] aside:not(aside aside),
     :root[data-glass='true'] [data-slot="resizable-panel"][id="pages"] aside:not(aside aside),
-    :root[data-glass='true'] [data-slot="resizable-panel"][id="inspector"] aside:not(aside aside),
-    :root[data-glass='true'] #inspector aside:not(aside aside),
-    :root[data-glass='true'] #pages aside:not(aside aside),
-    :root[data-glass='true'] .settings-page > nav {
+    :root[data-glass='true'] #pages aside:not(aside aside) {
+      border-radius: 20px !important;
+      overflow: hidden !important;
       background-color: var(--glass-panel-bg) !important;
       backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
       -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
-      border-color: var(--glass-hairline) !important;
-      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), inset 0 -1px 1px 0 var(--glass-specular-bottom) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+    }
+
+    /* Right Sidebar (Inspector, Glossary, Agent) floating island */
+    :root[data-glass='true'] [data-panel][id="inspector"] aside:not(aside aside),
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="inspector"] aside:not(aside aside),
+    :root[data-glass='true'] #inspector aside:not(aside aside) {
+      border-radius: 20px !important;
+      overflow: hidden !important;
+      background-color: var(--glass-panel-bg) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+    }
+
+    /* Settings Navigation floating island */
+    :root[data-glass='true'] .settings-page > nav {
+      border-radius: 20px !important;
+      overflow: hidden !important;
+      background-color: var(--glass-panel-bg) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(190%) contrast(102%) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
+    }
+
+    /* Rounded cards, thumbnail containers, and smooth pill capsules */
+    :root[data-glass='true'] aside article[draggable] {
+      border-radius: 14px !important;
+      margin: 2px 4px !important;
+      transition: background-color 150ms ease, box-shadow 150ms ease !important;
+    }
+
+    :root[data-glass='true'] aside article[draggable] [class*="surface-well"],
+    :root[data-glass='true'] aside article[draggable] .rounded-lg:has(canvas, img) {
+      border-radius: 12px !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16) !important;
+    }
+
+    :root[data-glass='true'] aside article[draggable][data-active="true"] {
+      background-color: var(--glass-subpanel-bg) !important;
+      box-shadow: inset 0 0 0 1.5px var(--primary), var(--glass-rim) !important;
+    }
+
+    /* Chapter groups in PageRail */
+    :root[data-glass='true'] aside div:has(> .cursor-pointer:has(.lucide-folder)) {
+      border-radius: 16px !important;
+      border: 1px solid var(--glass-hairline) !important;
+      background-color: var(--glass-subpanel-bg) !important;
+      overflow: hidden !important;
+    }
+
+    /* PageRail filter input */
+    :root[data-glass='true'] aside label:has(> input[aria-label]) {
+      border-radius: 9999px !important;
+      padding: 4px 10px !important;
+      background-color: var(--glass-input-bg) !important;
+      border: 1px solid var(--glass-hairline) !important;
+    }
+
+    /* Page count & pill capsules */
+    :root[data-glass='true'] aside .rounded-full.bg-primary\/\[0\.07\],
+    :root[data-glass='true'] aside span.rounded-full {
+      border-radius: 9999px !important;
+      padding: 2px 8px !important;
+      background-color: var(--glass-pill-bg) !important;
+      border: 1px solid var(--glass-hairline) !important;
     }
 
     /* Prevent nested alpha & backdrop-filter stacking */
@@ -228,15 +326,33 @@ const injectionScript = `
     }
 
     :root[data-glass='true'] aside [data-slot="tabs-list"][data-variant="default"],
-    :root[data-glass='true'] #inspector [data-slot="tabs-list"] {
+    :root[data-glass='true'] #inspector [data-slot="tabs-list"],
+    :root[data-glass='true'] aside [data-slot="tabs-list"] {
+      border-radius: 14px !important;
+      padding: 3px !important;
       background-color: var(--glass-subpanel-bg) !important;
       border: 1px solid var(--glass-hairline) !important;
     }
 
+    :root[data-glass='true'] aside [data-slot="tabs-trigger"] {
+      border-radius: 10px !important;
+      transition: all 160ms ease !important;
+    }
+
+    :root[data-glass='true'] aside [data-slot="tabs-trigger"][data-state="active"] {
+      background-color: var(--glass-floating-bg) !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20), var(--glass-rim) !important;
+    }
+
     :root[data-glass='true'] aside .rounded-xl[class*="bg-background"],
-    :root[data-glass='true'] #inspector .rounded-xl[class*="bg-background"] {
-      background-color: var(--glass-subpanel-bg) !important;
-      border-color: var(--glass-hairline) !important;
+    :root[data-glass='true'] #inspector .rounded-xl[class*="bg-background"],
+    :root[data-glass='true'] #inspector section,
+    :root[data-glass='true'] #inspector .rounded-xl,
+    :root[data-glass='true'] aside .rounded-xl {
+      border-radius: 16px !important;
+      background-color: var(--glass-card-bg) !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
     }
 
     :root[data-glass='true'] aside [data-slot="input"],
@@ -250,6 +366,7 @@ const injectionScript = `
     :root[data-glass='true'] #inspector button[role="combobox"],
     :root[data-glass='true'] .settings-page > main [data-slot="input"],
     :root[data-glass='true'] .settings-page > main [data-slot="select-trigger"] {
+      border-radius: 10px !important;
       background-color: var(--glass-input-bg) !important;
       border: 1px solid var(--glass-hairline) !important;
       backdrop-filter: blur(8px) !important;
@@ -283,6 +400,7 @@ const injectionScript = `
     :root[data-glass='true'] [data-slot="select-content"],
     :root[data-glass='true'] [data-slot="dialog-content"],
     :root[data-glass='true'] [data-slot="alert-dialog-content"] {
+      border-radius: 18px !important;
       background-color: var(--glass-popover-bg) !important;
       backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
       -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
@@ -295,15 +413,27 @@ const injectionScript = `
       background-color: transparent !important;
     }
 
-    /* CanvasWorkspace <main> and canvas surface:
-       Make <main> transparent at all times so the aurora shines directly underneath.
-       Make surface-canvas transparent and hide canvas when empty (!page). */
-    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]),
+    /* Center Canvas Workspace floating island */
     :root[data-glass='true'] [data-panel][id="canvas"] main,
-    :root[data-glass='true'] main {
+    :root[data-glass='true'] [data-slot="resizable-panel"][id="canvas"] main,
+    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]) {
+      border-radius: 20px !important;
+      border: 1px solid var(--glass-hairline) !important;
+      overflow: hidden !important;
+      box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12) !important;
       background-color: transparent !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
+    }
+
+    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]) > header {
+      border-top-left-radius: 20px !important;
+      border-top-right-radius: 20px !important;
+    }
+
+    :root[data-glass='true'] main:has([data-testid="webgpu-canvas"]) > footer {
+      border-bottom-left-radius: 20px !important;
+      border-bottom-right-radius: 20px !important;
     }
 
     :root[data-glass='true'] div[tabindex="0"]:has(> canvas[data-testid="webgpu-canvas"]),
@@ -313,19 +443,57 @@ const injectionScript = `
       background-color: transparent !important;
     }
 
-    /* When no comic page is loaded, hide the blank canvas and show the empty message over aurora */
-    :root[data-glass='true'] div[tabindex="0"]:has(> div.pointer-events-none) > canvas[data-testid="webgpu-canvas"],
-    :root[data-glass='true'] div[tabindex="0"]:has(p:not(:empty)) > canvas[data-testid="webgpu-canvas"] {
+    /* Canvas element visibility & smooth transitions (workspace island main handles outer rounded clipping) */
+    :root[data-glass='true'] canvas[data-testid="webgpu-canvas"] {
+      transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+    }
+    :root[data-glass='true'] canvas[data-testid="webgpu-canvas"].opacity-100 {
+      opacity: 1 !important;
+      visibility: visible !important;
+    }
+    :root[data-glass='true'] canvas[data-testid="webgpu-canvas"].opacity-0 {
       opacity: 0 !important;
     }
 
+    /* Soft pill scrollbars */
+    :root[data-glass='true'] ::-webkit-scrollbar {
+      width: 8px !important;
+      height: 8px !important;
+    }
+    :root[data-glass='true'] ::-webkit-scrollbar-track {
+      background: transparent !important;
+    }
+    :root[data-glass='true'] ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16) !important;
+      border-radius: 9999px !important;
+      border: 2px solid transparent !important;
+      background-clip: padding-box !important;
+    }
+    :root[data-glass='true'] ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.28) !important;
+    }
+
     /* SettingsPage, StartView, Loading & StartupSplash translucent aurora canvases */
-    :root[data-glass='true'] .settings-page,
+    :root[data-glass='true'] .settings-page {
+      padding: 8px 12px 12px 12px !important;
+      gap: 12px !important;
+      background-color: transparent !important;
+    }
+
     :root[data-glass='true'] .koharu-aurora-canvas {
       background-color: transparent !important;
     }
 
-    :root[data-glass='true'] .settings-page > main,
+    :root[data-glass='true'] .settings-page > main {
+      border-radius: 20px !important;
+      border: 1px solid var(--glass-hairline) !important;
+      box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28) !important;
+      overflow: hidden !important;
+      background-color: var(--glass-canvas-bg) !important;
+      backdrop-filter: blur(calc(var(--glass-blur, 24px) * 0.5)) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur, 24px) * 0.5)) saturate(160%) !important;
+    }
+
     :root[data-glass='true'] main:has(section[aria-labelledby="start-title"]),
     :root[data-glass='true'] main.place-items-center {
       background-color: var(--glass-canvas-bg) !important;
@@ -333,13 +501,18 @@ const injectionScript = `
       -webkit-backdrop-filter: blur(calc(var(--glass-blur, 24px) * 0.5)) saturate(160%) !important;
     }
 
-    :root[data-glass='true'] .settings-page > main {
-      border-left: 1px solid var(--glass-hairline) !important;
-    }
-
     :root[data-glass='true'] .settings-page > main > header {
+      border-top-left-radius: 20px !important;
+      border-top-right-radius: 20px !important;
       background-color: transparent !important;
       border-bottom: 1px solid var(--glass-hairline) !important;
+    }
+
+    :root[data-glass='true'] main:has(section[aria-labelledby="start-title"]) section[aria-labelledby="start-title"] {
+      border-radius: 24px !important;
+      border: 1px solid var(--glass-hairline-strong) !important;
+      box-shadow: var(--glass-rim), 0 24px 48px -12px rgba(0, 0, 0, 0.40) !important;
+      overflow: hidden !important;
     }
 
     :root[data-glass='true'] .settings-page > main [class*="surface-panel"],

@@ -236,6 +236,225 @@ html.dark:root[data-glass='true'] {
   [data-glass='true'] [data-panel] > div,
   [data-glass='true'] [data-slot='resizable-panel'] > div {
     background-color: transparent;
+    border: none !important;
+  }
+
+  /* Floating Island Panels & Rounded Glass Styling */
+  [data-glass='true'] header[data-tauri-drag-region] {
+    margin: 8px 12px 4px 12px;
+    border-radius: 16px;
+    border: 1px solid var(--glass-hairline);
+    overflow: hidden;
+    box-shadow: var(--glass-rim), 0 8px 24px -4px rgba(0, 0, 0, 0.25);
+  }
+
+  [data-glass='true'] [data-slot='resizable-panel-group'],
+  [data-glass='true'] [data-panel-group-id='editor'] {
+    padding: 6px 12px 12px 12px;
+    background-color: transparent;
+    box-sizing: border-box;
+  }
+
+  [data-glass='true'] [data-slot='resizable-handle'],
+  [data-glass='true'] [data-panel-resize-handle-id] {
+    width: 8px;
+    background-color: transparent;
+    border: none;
+  }
+
+  [data-glass='true'] [data-slot='resizable-panel'],
+  [data-glass='true'] [data-panel] {
+    background-color: transparent;
+    border: none !important;
+  }
+
+  [data-glass='true'] [data-slot='resizable-panel'][id='pages'],
+  [data-glass='true'] [data-panel][id='pages'] {
+    padding-right: 6px;
+  }
+
+  [data-glass='true'] [data-slot='resizable-panel'][id='canvas'],
+  [data-glass='true'] [data-panel][id='canvas'] {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  [data-glass='true'] [data-slot='resizable-panel'][id='inspector'],
+  [data-glass='true'] [data-panel][id='inspector'] {
+    padding-left: 6px;
+  }
+
+  [data-glass='true'] .workspace-corner-mask {
+    overflow: visible !important;
+  }
+
+  [data-glass='true'] .workspace-corner-mask::before {
+    display: none !important;
+  }
+
+  /* Left Sidebar (PageRail) floating island */
+  [data-glass='true'] [data-panel][id='pages'] aside:not(aside aside),
+  [data-glass='true'] [data-slot='resizable-panel'][id='pages'] aside:not(aside aside),
+  [data-glass='true'] #pages aside:not(aside aside) {
+    border-radius: 20px;
+    border: 1px solid var(--glass-hairline);
+    overflow: hidden;
+    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+  }
+
+  /* Center Canvas Workspace floating island */
+  [data-glass='true'] [data-panel][id='canvas'] main,
+  [data-glass='true'] [data-slot='resizable-panel'][id='canvas'] main,
+  [data-glass='true'] main:has([data-testid='webgpu-canvas']) {
+    border-radius: 20px;
+    border: 1px solid var(--glass-hairline);
+    overflow: hidden;
+    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+  }
+
+  [data-glass='true'] main:has([data-testid='webgpu-canvas']) > header {
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+
+  [data-glass='true'] main:has([data-testid='webgpu-canvas']) > footer {
+    border-bottom-left-radius: 20px;
+    border-bottom-right-radius: 20px;
+  }
+
+  /* Canvas element visibility & smooth transitions (workspace island main handles outer rounded clipping) */
+  [data-glass='true'] canvas[data-testid='webgpu-canvas'] {
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  [data-glass='true'] canvas[data-testid='webgpu-canvas'].opacity-100 {
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  [data-glass='true'] canvas[data-testid='webgpu-canvas'].opacity-0 {
+    opacity: 0 !important;
+  }
+
+  /* Control Center capsule ToolBar */
+  [data-glass='true'] main aside {
+    border-radius: 9999px !important;
+  }
+
+  /* Right Sidebar (Inspector, Glossary, Agent) floating island */
+  [data-glass='true'] [data-panel][id='inspector'] aside:not(aside aside),
+  [data-glass='true'] [data-slot='resizable-panel'][id='inspector'] aside:not(aside aside),
+  [data-glass='true'] #inspector aside:not(aside aside) {
+    border-radius: 20px;
+    border: 1px solid var(--glass-hairline);
+    overflow: hidden;
+    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+  }
+
+  /* Rounded cards, thumbnail containers, and smooth pill capsules */
+  [data-glass='true'] aside article[draggable] {
+    border-radius: 14px;
+    margin: 2px 4px;
+  }
+
+  [data-glass='true'] aside article[draggable] [class*='surface-well'],
+  [data-glass='true'] aside article[draggable] .rounded-lg:has(canvas, img) {
+    border-radius: 12px;
+    border: 1px solid var(--glass-hairline);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  }
+
+  /* Chapter groups in PageRail */
+  [data-glass='true'] aside div:has(> .cursor-pointer:has(.lucide-folder)),
+  [data-glass='true'] aside .overflow-hidden.rounded-xl.border {
+    border-radius: 16px;
+    border: 1px solid var(--glass-hairline);
+    background-color: var(--glass-subpanel-bg);
+    overflow: hidden;
+  }
+
+  /* Page count & pill capsules */
+  [data-glass='true'] aside .rounded-full.bg-primary\/\[0\.07\],
+  [data-glass='true'] aside .rounded-full.bg-primary\/\[0\.08\],
+  [data-glass='true'] aside span.rounded-full {
+    border-radius: 9999px;
+    padding: 2px 8px;
+    background-color: var(--glass-pill-bg);
+    border: 1px solid var(--glass-hairline);
+  }
+
+  [data-glass='true'] aside [data-slot='tabs-list'] {
+    border-radius: 14px;
+    padding: 3px;
+    background-color: var(--glass-subpanel-bg);
+    border: 1px solid var(--glass-hairline);
+  }
+
+  [data-glass='true'] aside [data-slot='tabs-trigger'] {
+    border-radius: 10px;
+  }
+
+  [data-glass='true'] aside [data-slot='tabs-trigger'][data-state='active'] {
+    background-color: var(--glass-floating-bg);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20), var(--glass-rim);
+  }
+
+  [data-glass='true'] #inspector section,
+  [data-glass='true'] #inspector .rounded-xl,
+  [data-glass='true'] aside .rounded-xl {
+    border-radius: 16px;
+    background-color: var(--glass-card-bg);
+    border: 1px solid var(--glass-hairline);
+    box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), 0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+
+  [data-glass='true'] #inspector input,
+  [data-glass='true'] #inspector select,
+  [data-glass='true'] #inspector [data-slot='input'],
+  [data-glass='true'] #inspector [data-slot='select-trigger'],
+  [data-glass='true'] #inspector button[role='combobox'] {
+    border-radius: 10px;
+    background-color: var(--glass-input-bg);
+    border: 1px solid var(--glass-hairline);
+  }
+
+  /* Popovers, dialogs, menus */
+  [data-glass='true'] [data-slot='dialog-content'],
+  [data-glass='true'] [data-slot='alert-dialog-content'] {
+    border-radius: 20px !important;
+  }
+
+  [data-glass='true'] [data-slot='popover-content'],
+  [data-glass='true'] [data-slot='dropdown-menu-content'],
+  [data-glass='true'] [data-slot='select-content'],
+  [data-glass='true'] [data-slot='menubar-content'] {
+    border-radius: 16px !important;
+  }
+
+  /* Settings Page floating panels */
+  [data-glass='true'] .settings-page {
+    padding: 8px 12px 12px 12px;
+    gap: 12px;
+    background-color: transparent;
+  }
+
+  [data-glass='true'] .settings-page > nav {
+    border-radius: 20px;
+    border: 1px solid var(--glass-hairline);
+    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+  }
+
+  [data-glass='true'] .settings-page > main {
+    border-radius: 20px;
+    border: 1px solid var(--glass-hairline);
+    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+  }
+
+  [data-glass='true'] .settings-page > main > header {
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
   }
 
   [data-aurora='true'] .koharu-aurora-orb-1,

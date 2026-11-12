@@ -16,6 +16,7 @@ describe('SettingsPage - Appearance Glass Controls', () => {
 
   afterEach(() => {
     localStorage.clear()
+    useKoharuStore.setState({ settingsOpen: false })
   })
 
   it('renders the Acrylic Glass and Aurora controls with default values and active indicators', () => {
