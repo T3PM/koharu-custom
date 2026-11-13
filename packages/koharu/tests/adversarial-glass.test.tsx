@@ -804,6 +804,38 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       expect(activeIndicator).toHaveClass('bg-primary')
       expect(activeIndicator).toHaveClass('rounded-full')
     })
+
+    it('prevents destructive canvas hiding selectors and preserves opaque WebGPU swapchain presentation', () => {
+      const patchScriptPath = path.resolve(__dirname, '../../../scripts/create_patched_exe.js')
+      const patchScript = fs.readFileSync(patchScriptPath, 'utf8')
+
+      // Must never re-introduce destructive :has(> div.pointer-events-none) or beginRenderPass hooks
+      expect(cssContent).not.toContain(':has(> div.pointer-events-none)')
+      expect(patchScript).not.toContain(':has(> div.pointer-events-none)')
+      expect(patchScript).not.toContain(':has(p:not(:empty))')
+      expect(patchScript).not.toContain('beginRenderPass')
+
+      // WebGPU context hook must force alphaMode = 'opaque' with frozen descriptor fallback
+      expect(patchScript).toContain("descriptor.alphaMode = 'opaque'")
+      expect(patchScript).toContain("Object.assign({}, descriptor, { alphaMode: 'opaque' })")
+
+      // Explicit opacity-100 / opacity-0 transitions preserve artwork when a page is loaded
+      expect(cssContent).toContain("canvas[data-testid='webgpu-canvas'].opacity-100")
+      expect(patchScript).toContain('canvas[data-testid="webgpu-canvas"].opacity-100')
+    })
+
+    it('enforces Apple Vision floating island rounded geometry and pill scrollbar parity in globals.css and create_patched_exe.js', () => {
+      const patchScriptPath = path.resolve(__dirname, '../../../scripts/create_patched_exe.js')
+      const patchScript = fs.readFileSync(patchScriptPath, 'utf8')
+
+      for (const source of [cssContent, patchScript]) {
+        expect(source).toContain('margin: 8px 12px 4px 12px')
+        expect(source).toContain('padding: 6px 12px 12px 12px')
+        expect(source).toContain('border-radius: 20px')
+        expect(source).toContain('border-radius: 9999px')
+        expect(source).toContain('::-webkit-scrollbar-thumb')
+      }
+    })
   })
 })
 
