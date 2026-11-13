@@ -29,14 +29,19 @@ const injectionScript = `
     if (typeof GPUCanvasContext !== 'undefined' && GPUCanvasContext.prototype) {
       const origConfigure = GPUCanvasContext.prototype.configure;
       GPUCanvasContext.prototype.configure = function(descriptor) {
+        let finalDescriptor = descriptor;
         if (descriptor) {
           try {
             // Guarantee WebGPU swapchain renders completely opaque and crisp,
             // preventing D3D12/CEF swapchain compositing from washing out or clearing manga page artwork.
             descriptor.alphaMode = 'opaque';
-          } catch (_) {}
+          } catch (_) {
+            try {
+              finalDescriptor = Object.assign({}, descriptor, { alphaMode: 'opaque' });
+            } catch (_) {}
+          }
         }
-        return origConfigure.call(this, descriptor);
+        return origConfigure.call(this, finalDescriptor);
       };
     }
   } catch (e) {
@@ -397,10 +402,18 @@ const injectionScript = `
     :root[data-glass='true'] [data-slot="dropdown-menu-sub-content"],
     :root[data-glass='true'] [data-slot="menubar-content"],
     :root[data-glass='true'] [data-slot="menubar-sub-content"],
-    :root[data-glass='true'] [data-slot="select-content"],
+    :root[data-glass='true'] [data-slot="select-content"] {
+      border-radius: 16px !important;
+      background-color: var(--glass-popover-bg) !important;
+      backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
+      border: 1px solid var(--glass-hairline-strong) !important;
+      box-shadow: var(--glass-rim), 0 16px 36px -6px rgba(0, 0, 0, 0.40), 0 4px 12px 0 rgba(0, 0, 0, 0.16) !important;
+    }
+
     :root[data-glass='true'] [data-slot="dialog-content"],
     :root[data-glass='true'] [data-slot="alert-dialog-content"] {
-      border-radius: 18px !important;
+      border-radius: 20px !important;
       background-color: var(--glass-popover-bg) !important;
       backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;
       -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(200%) contrast(102%) !important;

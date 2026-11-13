@@ -418,6 +418,24 @@ html.dark:root[data-glass='true'] {
     border: 1px solid var(--glass-hairline);
   }
 
+  /* Soft pill scrollbars */
+  [data-glass='true'] ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  [data-glass='true'] ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  [data-glass='true'] ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  [data-glass='true'] ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+
   /* Popovers, dialogs, menus */
   [data-glass='true'] [data-slot='dialog-content'],
   [data-glass='true'] [data-slot='alert-dialog-content'] {
@@ -429,6 +447,14 @@ html.dark:root[data-glass='true'] {
   [data-glass='true'] [data-slot='select-content'],
   [data-glass='true'] [data-slot='menubar-content'] {
     border-radius: 16px !important;
+  }
+
+  /* StartView project card elevation */
+  [data-glass='true'] main:has(section[aria-labelledby="start-title"]) section[aria-labelledby="start-title"] {
+    border-radius: 24px;
+    border: 1px solid var(--glass-hairline-strong);
+    box-shadow: var(--glass-rim), 0 24px 48px -12px rgba(0, 0, 0, 0.40);
+    overflow: hidden;
   }
 
   /* Settings Page floating panels */
