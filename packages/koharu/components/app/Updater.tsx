@@ -34,15 +34,19 @@ export function Updater() {
 
   useEffect(() => {
     let active = true
-    void check()
-      .then((update) => {
-        if (active && update) {
-          setState({ kind: 'available', update })
-        } else if (update) {
-          void update.close()
-        }
-      })
-      .catch(() => undefined)
+    try {
+      void Promise.resolve(check())
+        .then((update) => {
+          if (active && update) {
+            setState({ kind: 'available', update })
+          } else if (update) {
+            void update.close()
+          }
+        })
+        .catch(() => undefined)
+    } catch {
+      // Ignore uninitialized Tauri runtime errors in pure browser environments.
+    }
     return () => {
       active = false
     }

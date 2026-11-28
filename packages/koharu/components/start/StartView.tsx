@@ -1,11 +1,16 @@
 'use client'
 
-import { Folder, FolderDown, FolderPlus, Plus, Settings, Trash2 } from 'lucide-react'
+import { Folder, FolderDown, FolderPlus, Globe, Plus, RefreshCw, Settings, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { call } from '@/lib/backend'
+import { call, reportError } from '@/lib/backend'
 import { pageKey, pagesKey, projectKey, refresh } from '@/lib/queries'
+import {
+  checkWatchlistUpdates,
+  getDefaultWatchlistStore,
+  type WatchlistEntry,
+} from '@/lib/sources'
 import { useKoharuStore } from '@/lib/store'
 import { commands, type ProjectSummary } from '@koharu/bridge/protocol'
 import {
@@ -22,15 +27,57 @@ import {
 import { Button } from '@koharu/ui/components/button'
 import { Input } from '@koharu/ui/components/input'
 import { ScrollArea } from '@koharu/ui/components/scroll-area'
+import { toast } from '@koharu/ui/components/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@koharu/ui/components/tooltip'
 
 export function StartView() {
   const { t } = useTranslation()
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
+  const setAddSourceOpen = useKoharuStore((state) => state.setAddSourceOpen)
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [name, setName] = useState('')
   const [busy, setBusy] = useState<string | null>('list')
   const [projectToDelete, setProjectToDelete] = useState<ProjectSummary | null>(null)
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() =>
+    getDefaultWatchlistStore().list(),
+  )
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
+
+  useEffect(() => {
+    const store = getDefaultWatchlistStore()
+    setWatchlist(store.list())
+    return store.subscribe(() => setWatchlist(store.list()))
+  }, [])
+
+  const handleCheckUpdates = async () => {
+    if (checkingUpdates || watchlist.length === 0) return
+    setCheckingUpdates(true)
+    try {
+      let hadError = false
+      const updated = await checkWatchlistUpdates(watchlist, {
+        onError: (_entry, err) => {
+          hadError = true
+          reportError(err)
+        },
+      })
+      const pendingCount = updated.reduce((sum, entry) => sum + entry.pendingNewChapterIds.length, 0)
+      if (!hadError) {
+        toast.add({
+          title:
+            pendingCount > 0
+              ? t('start.updatesFound', {
+                  count: pendingCount,
+                  defaultValue: `${pendingCount} new chapter(s) available`,
+                })
+              : t('start.noUpdatesFound', 'All tracked sources are up to date'),
+        })
+      }
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setCheckingUpdates(false)
+    }
+  }
 
   const reload = useCallback(async () => {
     setBusy('list')
@@ -51,6 +98,8 @@ export function StartView() {
     try {
       await call(commands.importFolderAsProject, null)
       await refresh(projectKey, pagesKey, pageKey)
+    } catch {
+      // Error already reported via call().
     } finally {
       setBusy(null)
     }
@@ -65,6 +114,8 @@ export function StartView() {
       await call(commands.createProject, projectName)
       await refresh(projectKey, pagesKey, pageKey)
       setName('')
+    } catch {
+      // Error already reported via call().
     } finally {
       setBusy(null)
     }
@@ -107,7 +158,7 @@ export function StartView() {
             className='mx-auto flex min-h-full w-full max-w-[960px] flex-col px-6 py-10 sm:px-10 sm:py-14'
             aria-labelledby='start-title'
           >
-            <header className='flex items-start justify-between gap-6'>
+            <header className='flex items-center justify-between gap-6'>
               <div>
                 <h1 id='start-title' className='text-[24px] font-semibold tracking-[-0.03em]'>
                   {t('start.title')}
@@ -116,26 +167,28 @@ export function StartView() {
                   {t('start.description')}
                 </p>
               </div>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type='button'
-                      variant='ghost'
-                      size='icon-sm'
-                      className='size-8 shrink-0 text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
-                      aria-label={t('menu.settings')}
-                      onClick={() => setSettingsOpen(true)}
-                    />
-                  }
-                >
-                  <Settings className='size-4' />
-                </TooltipTrigger>
-                <TooltipContent side='bottom'>{t('menu.settings')}</TooltipContent>
-              </Tooltip>
+              <div className='flex shrink-0 items-center gap-2'>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type='button'
+                        variant='ghost'
+                        size='icon-sm'
+                        className='size-8 shrink-0 rounded-xl text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'
+                        aria-label={t('menu.settings')}
+                        onClick={() => setSettingsOpen(true)}
+                      />
+                    }
+                  >
+                    <Settings className='size-4' />
+                  </TooltipTrigger>
+                  <TooltipContent side='bottom'>{t('menu.settings')}</TooltipContent>
+                </Tooltip>
+              </div>
             </header>
 
-            <div className='mt-7 grid min-h-[390px] overflow-hidden rounded-2xl border border-border/80 bg-[var(--surface-panel)] md:grid-cols-[300px_minmax(0,1fr)]'>
+            <div className='mt-7 grid min-h-[390px] overflow-hidden rounded-[20px] border border-border/80 bg-[var(--surface-panel)] md:grid-cols-[300px_minmax(0,1fr)]'>
               <aside className='flex flex-col border-b border-border/80 bg-[var(--surface-titlebar)]/55 p-6 md:border-r md:border-b-0'>
                 <span className='grid size-10 place-items-center rounded-xl bg-accent text-accent-foreground'>
                   <FolderPlus className='size-[18px]' />
@@ -173,13 +226,12 @@ export function StartView() {
                 </form>
 
                 <div className='mt-3 flex flex-col gap-2'>
-                  <div className='relative flex items-center justify-center'>
-                    <div className='absolute inset-0 flex items-center'>
-                      <div className='w-full border-t border-border/60' />
-                    </div>
-                    <span className='relative bg-[var(--surface-titlebar)] px-2 text-[10px] text-muted-foreground uppercase'>
+                  <div className='flex items-center gap-2.5 py-0.5'>
+                    <div className='h-px flex-1 bg-border/60' />
+                    <span className='text-[10px] font-medium tracking-wider text-muted-foreground uppercase'>
                       {t('common.or', 'or')}
                     </span>
+                    <div className='h-px flex-1 bg-border/60' />
                   </div>
                   <Button
                     type='button'
@@ -192,6 +244,17 @@ export function StartView() {
                     <FolderDown className='size-3.5' />
                     {t('start.importFolderProject', 'Import Folder as Project')}
                   </Button>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    className='h-9 justify-center gap-1.5 text-[11px]'
+                    disabled={busy !== null && busy !== 'list'}
+                    onClick={() => setAddSourceOpen(true)}
+                  >
+                    <Globe className='size-3.5 text-primary' />
+                    {t('start.addSource', 'Add Source')}
+                  </Button>
                 </div>
 
                 <p className='mt-auto pt-8 text-[10px] leading-4 text-muted-foreground'>
@@ -203,13 +266,30 @@ export function StartView() {
                 className='flex min-h-[320px] min-w-0 flex-col'
                 aria-labelledby='project-list-title'
               >
-                <header className='flex h-14 shrink-0 items-center border-b border-border/70 px-5'>
-                  <h2 id='project-list-title' className='text-[12px] font-semibold'>
-                    {t('start.yourProjects')}
-                  </h2>
-                  <span className='ml-2 rounded-full bg-muted px-2 py-0.5 text-[9px] text-muted-foreground tabular-nums'>
-                    {projects.length}
-                  </span>
+                <header className='flex h-14 shrink-0 items-center justify-between border-b border-border/70 px-5'>
+                  <div className='flex items-center'>
+                    <h2 id='project-list-title' className='text-[12px] font-semibold'>
+                      {t('start.yourProjects')}
+                    </h2>
+                    <span className='ml-2 rounded-full bg-muted px-2 py-0.5 text-[9px] text-muted-foreground tabular-nums'>
+                      {projects.length}
+                    </span>
+                  </div>
+                  {watchlist.length > 0 ? (
+                    <Button
+                      type='button'
+                      size='xs'
+                      variant='ghost'
+                      className='h-7 gap-1 px-2 text-[10px]'
+                      disabled={checkingUpdates}
+                      onClick={() => void handleCheckUpdates()}
+                    >
+                      <RefreshCw
+                        className={`size-3 ${checkingUpdates ? 'animate-spin' : ''}`}
+                      />
+                      {t('start.checkUpdates', 'Check Updates')}
+                    </Button>
+                  ) : null}
                 </header>
 
                 <ScrollArea
@@ -252,9 +332,31 @@ export function StartView() {
                             <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground'>
                               <Folder className='size-4' />
                             </span>
-                            <span className='min-w-0'>
-                              <span className='block truncate text-[11px] font-medium'>
-                                {project.name}
+                            <span className='min-w-0 flex-1'>
+                              <span className='flex items-center gap-2'>
+                                <span className='truncate text-[11px] font-medium'>
+                                  {project.name}
+                                </span>
+                                {(() => {
+                                  const matchingEntries = watchlist.filter(
+                                    (w) =>
+                                      w.linkedProjectPath === project.path ||
+                                      w.linkedProjectName === project.name,
+                                  )
+                                  const uniqueChapterIds = new Set(
+                                    matchingEntries.flatMap((w) => w.pendingNewChapterIds),
+                                  )
+                                  const count = uniqueChapterIds.size
+                                  if (count <= 0) return null
+                                  return (
+                                    <span className='shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] font-medium text-primary tabular-nums'>
+                                      {t('start.newChaptersBadge', {
+                                        count,
+                                        defaultValue: `${count} New`,
+                                      })}
+                                    </span>
+                                  )
+                                })()}
                               </span>
                               <span className='mt-0.5 block truncate text-[9px] text-muted-foreground' title={project.path}>
                                 {project.path}

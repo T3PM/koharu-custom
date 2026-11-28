@@ -20,9 +20,13 @@ function renderProjectFlow() {
 }
 
 describe('StartView', () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+    vi.restoreAllMocks()
+  })
 
   it('creates a managed project by name', async () => {
+    ;(window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {}
     let opened = false
     vi.spyOn(commands, 'getProject').mockImplementation(async () =>
       opened

@@ -8,6 +8,7 @@ import {
   Languages,
   MoreHorizontal,
   Plus,
+  Replace,
   ScanSearch,
   Search,
   ShieldCheck,
@@ -21,7 +22,19 @@ import { useTranslation } from 'react-i18next'
 import { GlossaryEntryRow } from '@/components/editor/GlossaryEntryRow'
 import { GlossaryImportDialog } from '@/components/editor/GlossaryImportDialog'
 import { GlossarySettingsPopover } from '@/components/editor/GlossarySettingsPopover'
-import { reportError } from '@/lib/backend'
+import { call, invoke, reportError } from '@/lib/backend'
+import {
+  findSeriesMemoryPackForProject,
+  listSeriesMemoryPacks,
+  pullSeriesPackToProject,
+  syncProjectToSeriesPack,
+  type SeriesMemoryPack,
+} from '@/lib/series-memory'
+import {
+  replaceTextOccurrences,
+  scanPagesTextMatches,
+  type ProjectTextMatch,
+} from '@/lib/text-search'
 import {
   eligibleGlossaryTranslationIds,
   filterGlossaryEntries,
@@ -32,6 +45,14 @@ import {
   type GlossaryStateFilter,
 } from '@/lib/glossary'
 import {
+  focusPageEntity,
+  glossaryKey,
+  pageKey,
+  pagesKey,
+  preparedPageKey,
+  projectKey,
+  queryClient,
+  refresh,
   useAddGlossaryEntry,
   useApplyGlossaryImport,
   useDeleteGlossaryEntries,
@@ -45,16 +66,19 @@ import {
   useTranslateGlossaryEntries,
   useUpdateGlossaryEntry,
 } from '@/lib/queries'
-import { useKoharuStore } from '@/lib/store'
+import { selectActiveQaIssues, useKoharuStore } from '@/lib/store'
 import {
   commands,
+  type CanvasPagePreparation,
+  type EntityId,
   type GlossaryEntryDraft,
   type GlossaryImportPreview,
   type GlossaryImportStrategy,
   type GlossaryKind,
-  type GlossaryLintIssue,
   type GlossaryScanReport,
   type Job,
+  type Page,
+  type PageSummary,
 } from '@koharu/bridge/protocol'
 import { Badge } from '@koharu/ui/components/badge'
 import { Button } from '@koharu/ui/components/button'
@@ -75,6 +99,7 @@ import {
   SelectValue,
 } from '@koharu/ui/components/select'
 import { Switch } from '@koharu/ui/components/switch'
+import { toast } from '@koharu/ui/components/toast'
 
 export function GlossaryPanel() {
   const { t } = useTranslation()
@@ -83,6 +108,48 @@ export function GlossaryPanel() {
   const glossaryQuery = useGlossary(projectName)
   const glossary = glossaryQuery.data
   const jobs = useKoharuStore((state) => state.jobs)
+  const canvasPage = useKoharuStore((state) => state.canvasPage)
+  const chapterQaIssues = useKoharuStore((state) => state.chapterQaIssues)
+  const qaIssues = useKoharuStore((state) => state.manualQaIssues)
+  const qaLastUpdatedSource = useKoharuStore((state) => state.qaLastUpdatedSource)
+  const setQaIssues = useKoharuStore((state) => state.setManualQaIssues)
+  const [qaKindFilter, setQaKindFilter] = useState<string>('all')
+  const [seriesPacks, setSeriesPacks] = useState<SeriesMemoryPack[]>(() => listSeriesMemoryPacks())
+  const [selectedPackId, setSelectedPackId] = useState<string>(() => {
+    const linked = projectName ? findSeriesMemoryPackForProject(projectName) : null
+    return linked?.id ?? listSeriesMemoryPacks()[0]?.id ?? ''
+  })
+  const [seriesPackBusy, setSeriesPackBusy] = useState(false)
+
+  const activeChapter = useMemo(() => {
+    const cachedPages = queryClient.getQueryData<PageSummary[]>(pagesKey)
+    const activePageId =
+      canvasPage ??
+      project?.active_page ??
+      queryClient.getQueryData<Page | null>(pageKey)?.id ??
+      null
+    if (!activePageId || !cachedPages) return null
+    return cachedPages.find((p) => p.id === activePageId)?.chapter ?? null
+  }, [canvasPage, project?.active_page])
+
+  const combinedQaIssues = useMemo(() => {
+    const resolved = selectActiveQaIssues(
+      { chapterQaIssues, manualQaIssues: qaIssues, qaLastUpdatedSource },
+      activeChapter,
+    )
+    if (resolved !== null) return resolved
+    const chapterLists = Object.values(chapterQaIssues)
+    if (qaLastUpdatedSource === 'chapter' && chapterLists.length > 0) {
+      return chapterLists.flat()
+    }
+    return null
+  }, [qaIssues, chapterQaIssues, qaLastUpdatedSource, activeChapter])
+
+  const filteredQaIssues = useMemo(() => {
+    if (!combinedQaIssues) return null
+    if (qaKindFilter === 'all') return combinedQaIssues
+    return combinedQaIssues.filter((issue) => issue.kind === qaKindFilter)
+  }, [combinedQaIssues, qaKindFilter])
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<GlossaryKind | 'all'>('all')
   const [state, setState] = useState<GlossaryStateFilter>('all')
@@ -96,15 +163,20 @@ export function GlossaryPanel() {
     preview: GlossaryImportPreview
   } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [qaIssues, setQaIssues] = useState<GlossaryLintIssue[] | null>(null)
   const [qaPending, setQaPending] = useState(false)
   const [scanResult, setScanResult] = useState<{
     projectName: string | undefined
     generation: number
     summary: GlossaryScanReport['summary']
   } | null>(null)
-  const selectPages = useKoharuStore((state) => state.selectPages)
-  const selectLayers = useKoharuStore((state) => state.selectLayers)
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false)
+  const [findText, setFindText] = useState('')
+  const [replaceText, setReplaceText] = useState('')
+  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [frMatches, setFrMatches] = useState<ProjectTextMatch[]>([])
+  const [frSearching, setFrSearching] = useState(false)
+  const [frReplacing, setFrReplacing] = useState(false)
+  const [frStatusMessage, setFrStatusMessage] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const projectGeneration = useRef({ projectName, generation: 0 })
   const importGeneration = useRef({ projectName, generation: 0 })
@@ -166,15 +238,33 @@ export function GlossaryPanel() {
       ? scanResult.summary
       : null
 
+  const prevProjectNameRef = useRef<string | undefined>(projectName)
+
   useEffect(() => {
+    const projectChanged = prevProjectNameRef.current !== projectName
+    prevProjectNameRef.current = projectName
     setSelected(new Set())
     setAdding(false)
     setImportError(null)
     setImportState(null)
     setImportOpen(false)
-    setQaIssues(null)
+    if (projectChanged) {
+      useKoharuStore.getState().setManualQaIssues(null)
+    }
     setQaPending(false)
     setScanResult(null)
+    setFindReplaceOpen(false)
+    setFindText('')
+    setReplaceText('')
+    setCaseSensitive(false)
+    setFrMatches([])
+    setFrSearching(false)
+    setFrReplacing(false)
+    setFrStatusMessage(null)
+    const nextPacks = listSeriesMemoryPacks()
+    setSeriesPacks(nextPacks)
+    const linked = projectName ? findSeriesMemoryPackForProject(projectName) : null
+    setSelectedPackId(linked?.id ?? nextPacks[0]?.id ?? '')
     if (fileInput.current) fileInput.current.value = ''
   }, [projectName])
 
@@ -303,14 +393,154 @@ export function GlossaryPanel() {
     translate.mutate({ revision: glossary.revision, ids })
   }
 
+  const handleSyncSeriesPack = async () => {
+    if (!projectName || seriesPackBusy) return
+    const captured = { ...projectGeneration.current }
+    setSeriesPackBusy(true)
+    try {
+      const targetPack =
+        selectedPackId && selectedPackId !== '__new__' ? selectedPackId : projectName
+      const saved = await syncProjectToSeriesPack(targetPack, projectName)
+      if (!projectActionIsCurrent(captured)) return
+      setSeriesPacks(listSeriesMemoryPacks())
+      setSelectedPackId(saved.id)
+      toast.add({
+        title: t('glossary.seriesPackSaved', {
+          name: saved.name,
+          defaultValue: 'Saved series memory pack "{{name}}"',
+        }),
+      })
+    } catch (error) {
+      if (projectActionIsCurrent(captured)) {
+        reportError(error)
+      }
+    } finally {
+      if (projectActionIsCurrent(captured)) {
+        setSeriesPackBusy(false)
+      }
+    }
+  }
+
+  const handleMergeSeriesPack = async (packId: string) => {
+    if (!glossary || !projectName || !packId || packId === '__new__' || seriesPackBusy) return
+    const captured = { ...projectGeneration.current }
+    setSeriesPackBusy(true)
+    try {
+      const merged = await pullSeriesPackToProject(packId, glossary.revision)
+      if (!projectActionIsCurrent(captured)) return
+      queryClient.setQueryData(glossaryKey(projectName), merged)
+      await refresh(projectKey, pagesKey, pageKey)
+      if (!projectActionIsCurrent(captured)) return
+      const packs = listSeriesMemoryPacks()
+      setSeriesPacks(packs)
+      const mergedPack = packs.find((pack) => pack.id === packId)
+      toast.add({
+        title: t('glossary.seriesPackMerged', {
+          name: mergedPack?.name ?? packId,
+          defaultValue: 'Merged series memory pack "{{name}}"',
+        }),
+      })
+    } catch (error) {
+      if (projectActionIsCurrent(captured)) {
+        reportError(error)
+      }
+    } finally {
+      if (projectActionIsCurrent(captured)) {
+        setSeriesPackBusy(false)
+      }
+    }
+  }
+
   const runVerifyQa = async () => {
     if (processing || qaPending) return
     const captured = { ...projectGeneration.current }
     setQaPending(true)
     try {
-      const issues = await commands.lintGlossary(null)
+      const issues = await call(commands.lintGlossary, null)
       if (projectActionIsCurrent(captured)) {
         setQaIssues(issues)
+      }
+    } catch {
+      // Errors reported via call().
+    } finally {
+      if (projectActionIsCurrent(captured)) {
+        setQaPending(false)
+      }
+    }
+  }
+
+  const scanProjectMatches = async (
+    needleValue: string,
+    isCaseSensitive: boolean,
+  ): Promise<ProjectTextMatch[]> => {
+    const cachedActivePage = queryClient.getQueryData<Page | null>(pageKey) ?? null
+    let cachedPages = queryClient.getQueryData<PageSummary[]>(pagesKey)
+    if (!cachedPages) {
+      try {
+        cachedPages = await invoke(commands.getPages)
+        queryClient.setQueryData(pagesKey, cachedPages)
+      } catch {
+        cachedPages = undefined
+      }
+    }
+
+    const targetPages: PageSummary[] =
+      cachedPages && cachedPages.length > 0
+        ? cachedPages
+        : cachedActivePage
+          ? [
+              {
+                id: cachedActivePage.id,
+                label: cachedActivePage.label,
+                size: cachedActivePage.size,
+                source_asset: null,
+                layer_count: cachedActivePage.layers.length,
+                chapter: null,
+              },
+            ]
+          : []
+
+    return scanPagesTextMatches({
+      pages: targetPages,
+      findText: needleValue,
+      caseSensitive: isCaseSensitive,
+      loadPage: async (pageId) => {
+        if (cachedActivePage?.id === pageId) {
+          return cachedActivePage
+        }
+        const cachedPrepared =
+          queryClient.getQueryData<CanvasPagePreparation>(preparedPageKey(pageId))?.page ?? null
+        if (cachedPrepared) return cachedPrepared
+        try {
+          const prep = await invoke(commands.prepareCanvasPage, pageId)
+          if (prep) {
+            queryClient.setQueryData(preparedPageKey(pageId), prep)
+            return prep.page
+          }
+        } catch {
+          return null
+        }
+        return null
+      },
+    })
+  }
+
+  const handleFindMatches = async () => {
+    if (findText.length === 0 || frSearching || frReplacing) return
+    const captured = { ...projectGeneration.current }
+    setFrSearching(true)
+    setFrStatusMessage(null)
+    try {
+      const found = await scanProjectMatches(findText, caseSensitive)
+      if (projectActionIsCurrent(captured)) {
+        setFrMatches(found)
+        setFrStatusMessage(
+          found.length === 0
+            ? t('glossary.findReplaceNoMatches', 'No matches found across project.')
+            : t('glossary.findReplaceFoundCount', 'Found {{count}} matching layer(s).', {
+                count: found.length,
+              }),
+        )
       }
     } catch (error) {
       if (projectActionIsCurrent(captured)) {
@@ -318,8 +548,116 @@ export function GlossaryPanel() {
       }
     } finally {
       if (projectActionIsCurrent(captured)) {
-        setQaPending(false)
+        setFrSearching(false)
       }
+    }
+  }
+
+  const handleReplaceAll = async () => {
+    if (findText.length === 0 || frSearching || frReplacing) return
+    const captured = { ...projectGeneration.current }
+    setFrReplacing(true)
+    setFrStatusMessage(null)
+    const cachedActivePage = queryClient.getQueryData<Page | null>(pageKey)
+    const initialActive = project.active_page ?? cachedActivePage?.id ?? null
+    let currentActive = initialActive
+    let replacedCount = 0
+    let failed = false
+
+    try {
+      const matchesToReplace = await scanProjectMatches(findText, caseSensitive)
+      if (!projectActionIsCurrent(captured)) return
+      if (matchesToReplace.length === 0) {
+        setFrMatches([])
+        setFrStatusMessage(t('glossary.findReplaceNoMatches', 'No matches found across project.'))
+        return
+      }
+
+      const matchesByPage = new Map<EntityId, ProjectTextMatch[]>()
+      for (const match of matchesToReplace) {
+        const list = matchesByPage.get(match.pageId) ?? []
+        list.push(match)
+        matchesByPage.set(match.pageId, list)
+      }
+
+      for (const [targetPageId, pageMatches] of matchesByPage.entries()) {
+        if (currentActive !== targetPageId) {
+          await call(commands.selectPage, targetPageId)
+          currentActive = targetPageId
+        }
+        let updatedOnPage = 0
+        for (const match of pageMatches) {
+          const nextText = replaceTextOccurrences(
+            match.translationText,
+            findText,
+            replaceText,
+            caseSensitive,
+          )
+          if (nextText !== match.translationText) {
+            await call(commands.setTranslation, match.layerId, nextText)
+            replacedCount += 1
+            updatedOnPage += 1
+          }
+        }
+        if (updatedOnPage > 0) {
+          try {
+            const updatedPrep = await invoke(commands.prepareCanvasPage, targetPageId)
+            if (updatedPrep) {
+              queryClient.setQueryData(preparedPageKey(targetPageId), updatedPrep)
+            }
+          } catch {
+            // Best-effort cache update for background pages.
+          }
+        }
+      }
+    } catch {
+      failed = true
+    } finally {
+      if (initialActive && currentActive !== initialActive) {
+        try {
+          await call(commands.selectPage, initialActive)
+        } catch {
+          // Ignore restore failure after cleanup.
+        }
+      }
+      await refresh(projectKey, pagesKey, pageKey)
+      if (projectActionIsCurrent(captured)) {
+        setFrReplacing(false)
+        if (failed) {
+          setFrStatusMessage(t('glossary.findReplaceFailed', 'Find and replace failed.'))
+        } else {
+          setFrMatches([])
+          setFrStatusMessage(
+            t('glossary.findReplaceDone', 'Replaced {{count}} layer(s).', {
+              count: replacedCount,
+            }),
+          )
+        }
+      }
+    }
+  }
+
+  const handleAddFindReplaceToGlossary = async () => {
+    const source = findText.trim()
+    const translation = normalizeGlossaryTranslation(replaceText)
+    if (!source || !translation || processing) return
+    const captured = { ...projectGeneration.current }
+    try {
+      await add.mutateAsync({
+        revision: glossary.revision,
+        draft: {
+          source,
+          translation,
+          kind: 'term',
+          enabled: true,
+          character: null,
+        },
+      })
+      if (projectActionIsCurrent(captured)) {
+        setFrStatusMessage(t('glossary.addedToGlossary', 'Added term to glossary.'))
+      }
+    } catch {
+      // The scoped mutation reports current-project failures.
     }
   }
 
@@ -389,7 +727,7 @@ export function GlossaryPanel() {
   return (
     <section className='flex h-full min-h-0 flex-col' aria-label={t('glossary.title')}>
       <header className='shrink-0 border-b border-border/70 p-2.5'>
-        <div className='flex items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-1.5'>
           <Switch
             size='sm'
             aria-label={t('glossary.enable')}
@@ -397,8 +735,8 @@ export function GlossaryPanel() {
             disabled={processing}
             onCheckedChange={(enabled) => toggle.mutate({ revision: glossary.revision, enabled })}
           />
-          <div className='min-w-0 flex-1'>
-            <p className='truncate text-[11px] font-semibold'>{t('glossary.title')}</p>
+          <div className='min-w-max shrink-0 flex-1'>
+            <p className='whitespace-nowrap text-[11px] font-semibold'>{t('glossary.title')}</p>
             <p
               className={`text-[9px] ${status === 'stale' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}
             >
@@ -426,6 +764,17 @@ export function GlossaryPanel() {
           >
             <ShieldCheck className='size-3' />
             {t('glossary.verifyQa', 'Verify QA')}
+          </Button>
+          <Button
+            size='sm'
+            variant={findReplaceOpen ? 'secondary' : 'outline'}
+            className='h-7 px-2 text-[10px]'
+            aria-label={t('glossary.findReplace', 'Find & Replace')}
+            aria-pressed={findReplaceOpen}
+            data-testid='toggle-find-replace'
+            onClick={() => setFindReplaceOpen((prev) => !prev)}
+          >
+            <Replace className='size-3' />
           </Button>
           <GlossarySettingsPopover compact />
           <DropdownMenu>
@@ -519,61 +868,154 @@ export function GlossaryPanel() {
                   })}
           </p>
         ) : null}
-        {qaIssues !== null ? (
+        {combinedQaIssues !== null ? (
           <details
             open
             className='mt-2 rounded-md border border-border/70 bg-muted/20 p-2 text-[10px]'
           >
             <summary className='flex cursor-pointer items-center justify-between font-medium select-none'>
               <span>
-                {qaIssues.length === 0
+                {combinedQaIssues.length === 0
                   ? t('glossary.qaPassed', 'QA passed (0 issues)')
                   : t('glossary.qaIssuesCount', {
-                      count: qaIssues.length,
+                      count: combinedQaIssues.length,
                       defaultValue: '{{count}} QA issues',
                     })}
               </span>
               <Badge
-                variant={qaIssues.length === 0 ? 'secondary' : 'destructive'}
+                variant={combinedQaIssues.length === 0 ? 'secondary' : 'destructive'}
                 className='h-4 px-1.5 text-[9px]'
               >
-                {qaIssues.length}
+                {combinedQaIssues.length}
               </Badge>
             </summary>
-            {qaIssues.length > 0 ? (
-              <ul className='mt-2 max-h-40 space-y-1 overflow-y-auto'>
-                {qaIssues.map((issue, idx) => (
-                  <li key={`${issue.layerId}-${issue.kind}-${idx}`}>
+            {combinedQaIssues.length > 0 ? (
+              <>
+                <div className='mt-1.5 flex flex-wrap gap-1'>
+                  {(
+                    [
+                      ['all', t('glossary.qaFilter.all', 'All')],
+                      ['cross_chapter_speaker_drift', t('glossary.qaFilter.speakerDrift', 'Speaker Drift')],
+                      ['speaker_first_person_mismatch', t('glossary.qaFilter.firstPerson', '1st Person')],
+                      ['speaker_honorific_conflict', t('glossary.qaFilter.honorifics', 'Honorifics')],
+                      ['forbidden_variant_used', t('glossary.qaFilter.forbidden', 'Forbidden')],
+                      ['missing_glossary_term', t('glossary.qaFilter.missingTerm', 'Missing Term')],
+                      ['untranslated_source_leak', t('glossary.qaFilter.untranslatedLeak', 'Untranslated')],
+                    ] as const
+                  ).map(([value, label]) => (
                     <button
+                      key={value}
                       type='button'
-                      className='flex w-full items-start gap-1.5 rounded px-1.5 py-1 text-left hover:bg-muted/60'
-                      onClick={() => {
-                        selectPages([issue.pageId])
-                        selectLayers([issue.layerId])
-                        void commands.selectPage(issue.pageId).catch(() => {})
-                      }}
+                      onClick={() => setQaKindFilter(value)}
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
+                        qaKindFilter === value
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted text-muted-foreground hover:text-foreground'
+                      }`}
                     >
-                      <Badge
-                        variant={issue.severity === 'error' ? 'destructive' : 'secondary'}
-                        className='mt-0.5 h-3.5 shrink-0 px-1 text-[8px] uppercase'
-                      >
-                        {issue.severity}
-                      </Badge>
-                      <span className='min-w-0 flex-1'>
-                        <span className='block truncate font-medium text-foreground'>
-                          {issue.message}
-                        </span>
-                        <span className='block truncate text-[9px] text-muted-foreground'>
-                          {issue.chapter ? `${issue.chapter} · ` : ''}
-                          {issue.pageLabel}
-                        </span>
-                      </span>
+                      {label}
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  ))}
+                </div>
+                {(filteredQaIssues ?? []).length === 0 ? (
+                  <p className='mt-2 text-[10px] text-muted-foreground'>
+                    {t('glossary.qaFilterEmpty', 'No QA issues match this filter.')}
+                  </p>
+                ) : (
+                  <ul className='mt-2 max-h-40 space-y-1 overflow-y-auto'>
+                    {(filteredQaIssues ?? []).map((issue, idx) => (
+                      <li key={`${issue.layerId}-${issue.kind}-${idx}`}>
+                        <button
+                          type='button'
+                          className='flex w-full items-start gap-1.5 rounded px-1.5 py-1 text-left hover:bg-muted/60'
+                          onClick={() => {
+                            void focusPageEntity(issue.pageId, issue.layerId).catch(reportError)
+                          }}
+                        >
+                          <Badge
+                            variant={issue.severity === 'error' ? 'destructive' : 'secondary'}
+                            className='mt-0.5 h-3.5 shrink-0 px-1 text-[8px] uppercase'
+                          >
+                            {issue.severity}
+                          </Badge>
+                          <span className='min-w-0 flex-1'>
+                            <span className='block truncate font-medium text-foreground'>
+                              {issue.message}
+                            </span>
+                            <span className='block truncate text-[9px] text-muted-foreground'>
+                              {issue.chapter ? `${issue.chapter} · ` : ''}
+                              {issue.pageLabel}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             ) : null}
           </details>
+        ) : null}
+        {projectName ? (
+          <div className='mt-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-border/60 bg-muted/20 px-2 py-1.5 text-[10px]'>
+            <span className='font-medium text-muted-foreground'>
+              {t('glossary.seriesMemoryPack', 'Series Memory')}
+            </span>
+            <div className='flex items-center gap-1'>
+              <Button
+                type='button'
+                size='xs'
+                variant='outline'
+                className='h-6 px-2 text-[9px]'
+                disabled={seriesPackBusy || processing}
+                onClick={() => void handleSyncSeriesPack()}
+              >
+                {t('glossary.syncSeriesPack', 'Save Pack')}
+              </Button>
+              {seriesPacks.length > 0 ? (
+                <>
+                  <select
+                    aria-label={t('glossary.seriesMemoryPack', 'Series Memory')}
+                    value={selectedPackId || seriesPacks[0]!.id}
+                    disabled={seriesPackBusy || processing}
+                    onChange={(event) => setSelectedPackId(event.currentTarget.value)}
+                    className='h-6 max-w-28 rounded border border-input bg-background px-1 text-[9px] text-foreground'
+                  >
+                    {!findSeriesMemoryPackForProject(projectName) ? (
+                      <option value='__new__'>
+                        {t('glossary.createProjectPack', {
+                          name: projectName,
+                          defaultValue: '+ New ({{name}})',
+                        })}
+                      </option>
+                    ) : null}
+                    {seriesPacks.map((pack) => (
+                      <option key={pack.id} value={pack.id}>
+                        {pack.name} ({pack.entryCount})
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type='button'
+                    size='xs'
+                    variant='ghost'
+                    className='h-6 px-2 text-[9px]'
+                    disabled={
+                      seriesPackBusy ||
+                      processing ||
+                      selectedPackId === '__new__' ||
+                      !(selectedPackId || seriesPacks[0]?.id)
+                    }
+                    onClick={() =>
+                      void handleMergeSeriesPack(selectedPackId || seriesPacks[0]!.id)
+                    }
+                  >
+                    {t('glossary.mergeSeriesPack', 'Merge Latest')}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </div>
         ) : null}
         {importError ? (
           <div role='alert' className='mt-2 flex items-start gap-1.5 text-[10px] text-destructive'>
@@ -586,6 +1028,108 @@ export function GlossaryPanel() {
             >
               <X className='size-3' />
             </Button>
+          </div>
+        ) : null}
+        {findReplaceOpen ? (
+          <div
+            className='mt-2 space-y-1.5 rounded-md border border-border/80 bg-muted/30 p-2'
+            data-testid='project-find-replace-panel'
+          >
+            <div className='grid grid-cols-2 gap-1.5'>
+              <Input
+                value={findText}
+                placeholder={t('glossary.findPlaceholder', 'Find in translations...')}
+                aria-label={t('glossary.findPlaceholder', 'Find in translations...')}
+                data-testid='find-replace-search'
+                disabled={frSearching || frReplacing}
+                className='h-7 text-[11px]'
+                onChange={(event) => {
+                  setFindText(event.currentTarget.value)
+                  setFrMatches([])
+                  setFrStatusMessage(null)
+                }}
+              />
+              <Input
+                value={replaceText}
+                placeholder={t('glossary.replacePlaceholder', 'Replace with...')}
+                aria-label={t('glossary.replacePlaceholder', 'Replace with...')}
+                data-testid='find-replace-target'
+                disabled={frSearching || frReplacing}
+                className='h-7 text-[11px]'
+                onChange={(event) => setReplaceText(event.currentTarget.value)}
+              />
+            </div>
+            <div className='flex flex-wrap items-center gap-1.5'>
+              <label className='mr-auto flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground select-none'>
+                <input
+                  type='checkbox'
+                  checked={caseSensitive}
+                  disabled={frSearching || frReplacing}
+                  data-testid='find-replace-case'
+                  className='size-3 accent-primary'
+                  onChange={(event) => {
+                    setCaseSensitive(event.currentTarget.checked)
+                    setFrMatches([])
+                    setFrStatusMessage(null)
+                  }}
+                />
+                {t('glossary.caseSensitive', 'Case sensitive')}
+              </label>
+              <Button
+                size='sm'
+                variant='outline'
+                className='h-6 px-2 text-[10px]'
+                disabled={findText.length === 0 || frSearching || frReplacing}
+                data-testid='find-replace-find'
+                onClick={() => void handleFindMatches()}
+              >
+                {t('glossary.find', 'Find')}
+              </Button>
+              <Button
+                size='sm'
+                variant='default'
+                className='h-6 px-2 text-[10px]'
+                disabled={findText.length === 0 || frSearching || frReplacing}
+                data-testid='find-replace-apply'
+                onClick={() => void handleReplaceAll()}
+              >
+                {t('glossary.replaceAll', 'Replace All')}
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                className='h-6 px-2 text-[10px]'
+                disabled={!findText.trim() || !replaceText.trim() || processing}
+                data-testid='find-replace-add-glossary'
+                onClick={() => void handleAddFindReplaceToGlossary()}
+              >
+                {t('glossary.addToGlossaryShort', '+ Glossary')}
+              </Button>
+            </div>
+            {frStatusMessage ? (
+              <p className='text-[10px] text-muted-foreground' role='status'>
+                {frStatusMessage}
+              </p>
+            ) : null}
+            {frMatches.length > 0 ? (
+              <ul
+                className='max-h-32 space-y-1 overflow-y-auto border-t border-border/60 pt-1.5'
+                data-testid='find-replace-matches'
+              >
+                {frMatches.map((match) => (
+                  <li key={`${match.pageId}:${match.layerId}`}>
+                    <button
+                      type='button'
+                      className='flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[10px] hover:bg-accent'
+                      onClick={() => void focusPageEntity(match.pageId, match.layerId)}
+                    >
+                      <span className='truncate font-medium'>{match.translationText}</span>
+                      <span className='shrink-0 text-muted-foreground'>{match.pageLabel}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         ) : null}
       </header>

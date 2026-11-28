@@ -28,7 +28,7 @@ export function RightSidebar() {
         onValueChange={(value) => value && setPanel(value as RightPanel)}
         className='h-full min-h-0 gap-0'
       >
-        <div className='flex h-10 shrink-0 items-center border-b border-border/80 px-2.5'>
+        <div className='flex h-10 shrink-0 items-center border-b border-border/50 px-2.5'>
           <TabsList variant='default' className='h-7 w-full p-0.5'>
             <TabsTrigger value='properties' className='text-[9px]'>
               <SlidersHorizontal className='size-3' /> {t('agent.properties')}

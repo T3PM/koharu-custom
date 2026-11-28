@@ -38,3 +38,20 @@ temp_history
 .DS_Store
 Thumbs.db
 
+# Agent scratch & local owner state
+.superpowers/
+local/
+
+# Windows installer & binary build artifacts
+*.wixobj
+*.wixpdb
+*.msi
+*.exe
+
+# Editor & temp files
+.vscode/
+.idea/
+*.tmp
+*.bak
+
+

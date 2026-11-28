@@ -271,6 +271,8 @@ describe('Tier 2: Boundary & Corner Cases E2E Tests', () => {
 
   describe('Inspector Boundary Handling & Revision Rejections', () => {
     it('gracefully survives stale expected_revision rejection during setBalloonShape', async () => {
+      vi.spyOn(commands, 'getProject').mockResolvedValue(projectFixture)
+      vi.spyOn(commands, 'getPage').mockResolvedValue(pageDetailFixture)
       queryClient.setQueryData(projectKey, projectFixture)
       queryClient.setQueryData(pageKey, pageDetailFixture)
       queryClient.setQueryData(fontsKey, sampleFontFamilies)
@@ -301,6 +303,8 @@ describe('Tier 2: Boundary & Corner Cases E2E Tests', () => {
     })
 
     it('gracefully survives stale expected_revision rejection during setBubbleSpeaker', async () => {
+      vi.spyOn(commands, 'getProject').mockResolvedValue(projectFixture)
+      vi.spyOn(commands, 'getPage').mockResolvedValue(pageDetailFixture)
       queryClient.setQueryData(projectKey, projectFixture)
       queryClient.setQueryData(pageKey, pageDetailFixture)
       queryClient.setQueryData(fontsKey, sampleFontFamilies)

@@ -5,6 +5,7 @@ import { useMemo, useRef } from 'react'
 import { SelectionControls } from '@/components/editor/SelectionControls'
 import { effectiveLayerVisibility, expandLayerSelection, isTextLayer } from '@/lib/document'
 import { controlFrame, cssFrame, selectableLayer, type Camera } from '@/lib/geometry'
+import { detectTextOverflow } from '@/lib/text-metrics'
 import type {
   EntityId,
   Frame,
@@ -73,7 +74,8 @@ export function CanvasOverlay({
   const selectionControl = multipleSelected
     ? undefined
     : layers.find(({ layer }) => selectedIds.has(layer.id) && selectableLayer(layer))
-  const scale = camera.zoom / window.devicePixelRatio
+  const dpr = window.devicePixelRatio || 1
+  const scale = camera.zoom / dpr
 
   return (
     <div
@@ -89,10 +91,14 @@ export function CanvasOverlay({
         const position = cssFrame(frame, camera)
         const selected = selectedIds.has(layer.id) && selectableLayer(layer)
         const highlighted = !selected && hovered === layer.id
+        const overflow = isTextLayer(layer) ? detectTextOverflow(layer, page, frames) : null
+        const isOverflowing = Boolean(overflow?.isOverflowing)
+        const isDragging = Boolean(previews[layer.id])
         return (
           <div
             key={layer.id}
             data-element={layer.id}
+            data-overflow={isOverflowing ? 'true' : undefined}
             className='absolute box-border bg-transparent'
             style={{
               left: position.left,
@@ -104,11 +110,24 @@ export function CanvasOverlay({
               border:
                 highlighted || (selected && multipleSelected)
                   ? '1px solid var(--canvas-selection)'
-                  : undefined,
+                  : isOverflowing && !isDragging
+                    ? '1.5px dashed rgb(245 158 11 / 0.9)'
+                    : undefined,
               opacity,
               willChange: selected ? 'left, top, width, height, transform' : undefined,
             }}
-          />
+          >
+            {isOverflowing && (
+              <span
+                data-testid={`overflow-badge-${layer.id}`}
+                title={overflow?.reason ?? 'Text overflow'}
+                aria-label={overflow?.reason ?? 'Text overflow'}
+                className='pointer-events-auto absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-amber-500 text-[9px] font-bold text-black shadow-sm'
+              >
+                !
+              </span>
+            )}
+          </div>
         )
       })}
 
@@ -117,8 +136,8 @@ export function CanvasOverlay({
         <div
           className='absolute rounded-full border border-white/95 shadow-[0_0_0_1px_rgb(0_0_0/0.9),0_1px_3px_rgb(0_0_0/0.45)]'
           style={{
-            left: cursor.x / window.devicePixelRatio - (brushSize * scale) / 2,
-            top: cursor.y / window.devicePixelRatio - (brushSize * scale) / 2,
+            left: cursor.x / dpr - (brushSize * scale) / 2,
+            top: cursor.y / dpr - (brushSize * scale) / 2,
             width: brushSize * scale,
             height: brushSize * scale,
           }}
@@ -142,7 +161,7 @@ export function CanvasOverlay({
 }
 
 function AutomaticRegionOverlay({ geometry, camera }: { geometry: Geometry; camera: Camera }) {
-  const dpr = window.devicePixelRatio
+  const dpr = window.devicePixelRatio || 1
   const points = geometry.points
     .map(
       (point) =>

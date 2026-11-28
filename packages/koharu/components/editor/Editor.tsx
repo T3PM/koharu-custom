@@ -1,10 +1,11 @@
 'use client'
 
 import { ColorSamplingProvider } from '@/components/controls/ColorSampling'
-import { ActivityCenter } from '@/components/editor/ActivityCenter'
 import { CanvasWorkspace } from '@/components/editor/CanvasWorkspace'
 import { PageRail } from '@/components/editor/PageRail'
+import { ProofreadTable } from '@/components/editor/ProofreadTable'
 import { RightSidebar } from '@/components/editor/RightSidebar'
+import { useKoharuStore } from '@/lib/store'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -12,10 +13,11 @@ import {
 } from '@koharu/ui/components/resizable'
 
 export function Editor() {
+  const workspaceMode = useKoharuStore((state) => state.workspaceMode)
+
   return (
     <ColorSamplingProvider>
       <div className='relative min-h-0 flex-1 bg-transparent'>
-        <ActivityCenter />
         <ResizablePanelGroup id='editor' orientation='horizontal' className='h-full min-h-0'>
           <ResizablePanel
             id='pages'
@@ -35,7 +37,13 @@ export function Editor() {
             minSize='50%'
             className='workspace-corner-mask relative z-10 min-h-0 rounded-tl-2xl bg-transparent shadow-[var(--shadow-content)]'
           >
-            <CanvasWorkspace />
+            <div
+              aria-hidden={workspaceMode !== 'canvas'}
+              className={workspaceMode === 'canvas' ? 'h-full' : 'hidden'}
+            >
+              <CanvasWorkspace />
+            </div>
+            {workspaceMode === 'proofread' && <ProofreadTable />}
           </ResizablePanel>
           <ResizableHandle className='w-0 bg-transparent' />
           <ResizablePanel

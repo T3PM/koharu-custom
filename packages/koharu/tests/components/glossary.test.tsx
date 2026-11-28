@@ -6,10 +6,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { GlossaryPanel } from '@/components/editor/GlossaryPanel'
 import { RightSidebar } from '@/components/editor/RightSidebar'
-import { glossaryKey, projectKey, queryClient } from '@/lib/queries'
+import { glossaryKey, pageKey, pagesKey, preparedPageKey, projectKey, queryClient } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
 import { commands } from '@koharu/bridge/protocol'
-import type { GlossaryEntryView, GlossaryView, ProjectInfo } from '@koharu/bridge/protocol'
+import type {
+  GlossaryEntryView,
+  GlossaryView,
+  PageSummary,
+  ProjectInfo,
+} from '@koharu/bridge/protocol'
 import { toast } from '@koharu/ui/components/toast'
 import { TooltipProvider } from '@koharu/ui/components/tooltip'
 
@@ -874,12 +879,46 @@ describe('project glossary panel', () => {
         snippet: '春香ちゃんおはよう',
       },
     ])
+    vi.spyOn(commands, 'selectPage').mockResolvedValue(null)
     render(<GlossaryPanel />)
     const locateBtn = screen.getAllByRole('button', { name: 'Show on image' })[0]
     await user.click(locateBtn)
     expect(locate).toHaveBeenCalledWith('haruka')
     expect(useKoharuStore.getState().selectedPages).toEqual(['page-1'])
     expect(useKoharuStore.getState().selectedLayers).toEqual(['bubble-layer-1'])
+  })
+
+  it('updates active page cache via commands.selectPage when locating on another page', async () => {
+    const user = userEvent.setup()
+    install()
+    const targetPage = {
+      id: 'page-2',
+      label: 'Page 2',
+      size: { width: 1000, height: 1500 },
+      layers: [],
+      regions: [],
+    }
+    vi.spyOn(commands, 'locateGlossaryEntry').mockResolvedValue([
+      {
+        pageId: 'page-2',
+        entityId: 'bubble-layer-2',
+        pageIndex: 1,
+        snippet: '春香',
+      },
+    ])
+    const selectPageSpy = vi.spyOn(commands, 'selectPage').mockResolvedValue({
+      project: { ...project, active_page: 'page-2' },
+      page: targetPage,
+    })
+
+    render(<GlossaryPanel />)
+    await user.click(screen.getAllByRole('button', { name: 'Show on image' })[0]!)
+
+    await waitFor(() => expect(selectPageSpy).toHaveBeenCalledWith('page-2'))
+    expect(queryClient.getQueryData<{ active_page: string }>(projectKey)?.active_page).toBe(
+      'page-2',
+    )
+    expect(queryClient.getQueryData<{ id: string }>(pageKey)?.id).toBe('page-2')
   })
 
   it('classifies glossary entries via AI classification command', async () => {
@@ -892,5 +931,121 @@ describe('project glossary panel', () => {
     await openActions()
     await user.click(screen.getByRole('menuitem', { name: 'Classify names (AI)' }))
     expect(classify).toHaveBeenCalledWith(7, null)
+  })
+
+  it('finds and replaces translations across project pages and adds the term to glossary', async () => {
+    const user = userEvent.setup()
+    install()
+
+    const baseTextLayer = (id: string, translationText: string) => ({
+      type: 'text' as const,
+      angle_degrees: 0,
+      id,
+      parent: 'page',
+      geometry: {
+        points: [
+          { x: 10, y: 10 },
+          { x: 110, y: 10 },
+          { x: 110, y: 60 },
+          { x: 10, y: 60 },
+        ],
+      },
+      visibility: { visible: true, opacity: 1 },
+      content: {
+        id: `c-${id}`,
+        source: { text: 'ハルちゃん', language: 'ja' },
+        translation: { text: translationText, language: 'en' },
+        role: null,
+        source_region: null,
+      },
+      typography: null,
+      layout: 'paragraph' as const,
+      automatic_region: null,
+      speaker: null,
+      balloon_shape: null,
+    })
+
+    const page1 = {
+      id: 'page-1',
+      label: 'Page 1',
+      size: { width: 1000, height: 1500 },
+      layers: [baseTextLayer('l1', 'Haru-chan is here')],
+      regions: [],
+    }
+    const page2 = {
+      id: 'page-2',
+      label: 'Page 2',
+      size: { width: 1000, height: 1500 },
+      layers: [baseTextLayer('l2', 'Let us go, Haru-chan!')],
+      regions: [],
+    }
+    const pageSummaries: PageSummary[] = [
+      {
+        id: 'page-1',
+        label: 'Page 1',
+        size: page1.size,
+        source_asset: null,
+        layer_count: 1,
+      } as PageSummary,
+      {
+        id: 'page-2',
+        label: 'Page 2',
+        size: page2.size,
+        source_asset: null,
+        layer_count: 1,
+      } as PageSummary,
+    ]
+
+    queryClient.setQueryData(projectKey, { ...project, active_page: 'page-1' })
+    queryClient.setQueryData(pageKey, page1)
+    queryClient.setQueryData(pagesKey, pageSummaries)
+    queryClient.setQueryData(preparedPageKey('page-2'), undefined)
+
+    vi.spyOn(commands, 'getPages').mockResolvedValue(pageSummaries)
+    vi.spyOn(commands, 'getPage').mockResolvedValue(page1 as any)
+    vi.spyOn(commands, 'prepareCanvasPage').mockImplementation(async (pageId) =>
+      pageId === 'page-2' ? ({ page: page2 } as any) : ({ page: page1 } as any),
+    )
+    const selectPageSpy = vi.spyOn(commands, 'selectPage').mockImplementation(async (pageId) => ({
+      project: { ...project, active_page: pageId },
+      page: (pageId === 'page-2' ? page2 : page1) as any,
+    }))
+    const setTranslationSpy = vi.spyOn(commands, 'setTranslation').mockResolvedValue(null)
+    const addEntrySpy = vi
+      .spyOn(commands, 'addGlossaryEntry')
+      .mockResolvedValue(glossary({ revision: 8 }))
+
+    render(<GlossaryPanel />)
+
+    await user.click(screen.getByTestId('toggle-find-replace'))
+    expect(screen.getByTestId('project-find-replace-panel')).toBeInTheDocument()
+
+    await user.type(screen.getByTestId('find-replace-search'), 'Haru-chan')
+    await user.type(screen.getByTestId('find-replace-target'), 'Haruka-chan')
+
+    await user.click(screen.getByTestId('find-replace-find'))
+    const matchesList = await screen.findByTestId('find-replace-matches')
+    expect(matchesList).toHaveTextContent('Haru-chan is here')
+    expect(matchesList).toHaveTextContent('Let us go, Haru-chan!')
+
+    await user.click(screen.getByTestId('find-replace-apply'))
+    await waitFor(() => expect(setTranslationSpy).toHaveBeenCalledTimes(2))
+    expect(setTranslationSpy).toHaveBeenCalledWith('l1', 'Haruka-chan is here')
+    expect(setTranslationSpy).toHaveBeenCalledWith('l2', 'Let us go, Haruka-chan!')
+    expect(selectPageSpy).toHaveBeenCalledWith('page-2')
+    expect(selectPageSpy).toHaveBeenLastCalledWith('page-1')
+
+    const addGlossaryBtn = screen.getByTestId('find-replace-add-glossary')
+    await waitFor(() => expect(addGlossaryBtn).toBeEnabled())
+    await user.click(addGlossaryBtn)
+    await waitFor(() =>
+      expect(addEntrySpy).toHaveBeenCalledWith(7, {
+        source: 'Haru-chan',
+        translation: 'Haruka-chan',
+        kind: 'term',
+        enabled: true,
+        character: null,
+      }),
+    )
   })
 })

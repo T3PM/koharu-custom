@@ -15,7 +15,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { TitleBar } from '@/components/app/TitleBar'
 import { WindowControls } from '@/components/app/WindowChrome'
 import { ActivityCenter } from '@/components/editor/ActivityCenter'
+import { AdjacentPagePreviewOverlay } from '@/components/editor/AdjacentPagePreviewOverlay'
 import { CanvasCommandBar } from '@/components/editor/CanvasCommandBar'
+import { CanvasWorkspace } from '@/components/editor/CanvasWorkspace'
 import { Inspector } from '@/components/editor/Inspector'
 import { PageRail } from '@/components/editor/PageRail'
 import { ResourceMonitor } from '@/components/editor/ResourceMonitor'
@@ -34,10 +36,13 @@ import {
   useCommand,
 } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
+import { DEFAULT_TRANSLATION_SETTINGS, saveTranslationSettings } from '@/lib/translation'
+import * as translationBatch from '@/lib/translation-batch'
 import * as canvasRuntime from '@koharu/bridge/canvas'
 import {
   commands,
   type Layer,
+  type Page,
   type PageSummary,
   type Preferences,
   type ProjectInfo,
@@ -758,6 +763,8 @@ describe('greenfield editor', () => {
   it('uses the border color well to enable and disable the border', async () => {
     const user = userEvent.setup()
     installProject()
+    vi.spyOn(commands, 'getProject').mockResolvedValue(queryClient.getQueryData(projectKey) ?? null)
+    vi.spyOn(commands, 'getPage').mockResolvedValue(queryClient.getQueryData(pageKey) ?? null)
     const setTypography = vi.spyOn(commands, 'setTypography').mockResolvedValue(null)
     render(<Inspector />)
 
@@ -2023,5 +2030,365 @@ describe('greenfield editor', () => {
       { scope: 'pages', value: ['page-1'] },
       expect.anything(),
     )
+  })
+
+  it('does not delete active page on Delete key when canvas layers are selected or focus is outside PageRail', async () => {
+    installProject()
+    const deletePagesSpy = vi.spyOn(commands, 'deletePages').mockResolvedValue(null)
+    useKoharuStore.setState({ selectedPages: ['page'], selectedLayers: ['element'] })
+    const { container } = render(<PageRail />)
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(deletePagesSpy).not.toHaveBeenCalled()
+
+    // Even with no canvas layers selected, pressing Backspace while focus is outside PageRail should not delete the active page
+    act(() => {
+      useKoharuStore.setState({ selectedPages: ['page'], selectedLayers: [] })
+    })
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(deletePagesSpy).not.toHaveBeenCalled()
+
+    // Focusing PageRail and pressing Delete deletes the selected page
+    const aside = container.querySelector('aside')!
+    aside.focus()
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(deletePagesSpy).toHaveBeenCalledWith(['page']))
+  })
+
+  it('toggles adjacent strip preview, seam mode, and before/after compare from StatusBar', async () => {
+    installProject()
+    const user = userEvent.setup()
+    render(<StatusBar onZoomChange={vi.fn()} />)
+
+    expect(useKoharuStore.getState().adjacentPreview.enabled).toBe(true)
+    await user.click(screen.getByTestId('toggle-adjacent-preview'))
+    expect(useKoharuStore.getState().adjacentPreview.enabled).toBe(false)
+    await user.click(screen.getByTestId('toggle-adjacent-preview'))
+    expect(useKoharuStore.getState().adjacentPreview.enabled).toBe(true)
+
+    await user.click(screen.getByTestId('adjacent-preview-settings-trigger'))
+    const seamlessBtn = await screen.findByTestId('adjacent-gap-seamless')
+    await user.click(seamlessBtn)
+    expect(useKoharuStore.getState().adjacentPreview.gapMode).toBe('seamless')
+
+    await user.click(screen.getByTestId('adjacent-gap-spaced'))
+    expect(useKoharuStore.getState().adjacentPreview.gapMode).toBe('spaced')
+
+    await user.click(screen.getByTestId('toggle-compare-original'))
+    expect(useKoharuStore.getState().compareOriginal).toBe(true)
+
+    await user.click(screen.getByTestId('toggle-compare-original'))
+    expect(useKoharuStore.getState().compareOriginal).toBe(false)
+  })
+
+  it('renders AdjacentPagePreviewOverlay cards with translated text overlays and switches pages on click', async () => {
+    installProject()
+    const user = userEvent.setup()
+    const onSwitchPage = vi.fn()
+    const page1Summary: PageSummary = {
+      id: 'page-1',
+      label: 'Page 1',
+      size: { width: 1000, height: 1500 },
+      source_asset: null,
+      layer_count: 0,
+    } as PageSummary
+    const page2Summary: PageSummary = {
+      id: 'page-2',
+      label: 'Page 2',
+      size: { width: 1000, height: 1500 },
+      source_asset: null,
+      layer_count: 1,
+    } as PageSummary
+    const page3Summary: PageSummary = {
+      id: 'page-3',
+      label: 'Page 3',
+      size: { width: 1000, height: 1500 },
+      source_asset: null,
+      layer_count: 1,
+    } as PageSummary
+
+    const activePage2 = {
+      id: 'page-2',
+      label: 'Page 2',
+      size: { width: 1000, height: 1500 },
+      layers: [textLayer],
+      regions: [],
+    }
+    const nextBubble: Extract<Layer, { type: 'text' }> = {
+      ...textLayer,
+      id: 'next-bubble',
+      parent: 'page-3',
+      content: {
+        ...textLayer.content,
+        id: 'next-bubble-content',
+        translation: { text: 'Next page dialogue!', language: 'en' },
+      },
+    }
+    queryClient.setQueryData(preparedPageKey('page-3'), {
+      page: {
+        id: 'page-3',
+        label: 'Page 3',
+        size: { width: 1000, height: 1500 },
+        layers: [nextBubble],
+        regions: [],
+      },
+    })
+    vi.spyOn(commands, 'getThumbnail').mockResolvedValue([1])
+    vi.spyOn(commands, 'prepareCanvasPage').mockResolvedValue(null)
+
+    render(
+      <AdjacentPagePreviewOverlay
+        page={activePage2 as any}
+        pages={[page1Summary, page2Summary, page3Summary]}
+        camera={{ zoom: 0.5, translation: [0, 0], fitted: false }}
+        settings={{ enabled: true, gapMode: 'seamless', showTextOverlay: true, opacity: 0.8 }}
+        onSwitchPage={onSwitchPage}
+      />,
+    )
+
+    expect(screen.getByTestId('adjacent-page-prev')).toBeInTheDocument()
+    expect(screen.getByTestId('adjacent-page-next')).toBeInTheDocument()
+    expect(await screen.findByTestId('adjacent-text-next-bubble')).toHaveTextContent(
+      'Next page dialogue!',
+    )
+
+    await user.click(screen.getByTestId('switch-adjacent-next'))
+    expect(onSwitchPage).toHaveBeenCalledWith('page-3', 1500)
+
+    await user.click(screen.getByTestId('switch-adjacent-prev'))
+    expect(onSwitchPage).toHaveBeenCalledWith('page-1', -1500)
+  })
+
+  it('shows overflow warning, smart-fits font size, and copies/pastes typography styles in Inspector', async () => {
+    installProject()
+    const oversizedLayer: Layer = {
+      ...textLayer,
+      id: 'element',
+      content: {
+        ...textLayer.content,
+        translation: {
+          text: 'Wait right there! I have something super urgent to tell everyone before the train leaves!',
+          language: 'en',
+        },
+      },
+      typography: {
+        ...textLayer.typography!,
+        size: 48,
+        auto_fit: false,
+      },
+    }
+    const pageWithLayers = {
+      id: 'page',
+      label: 'Page 1',
+      size: { width: 1000, height: 1500 },
+      layers: [oversizedLayer, secondLayer],
+      regions: [],
+    }
+    queryClient.setQueryData(pageKey, pageWithLayers)
+    queryClient.setQueryData(fontsKey, [])
+    vi.spyOn(commands, 'getProject').mockResolvedValue(
+      queryClient.getQueryData(projectKey) ?? null,
+    )
+    vi.spyOn(commands, 'getPage').mockResolvedValue(pageWithLayers as any)
+    const setTypographySpy = vi.spyOn(commands, 'setTypography').mockResolvedValue(null)
+    const user = userEvent.setup()
+
+    render(
+      <TooltipProvider>
+        <Inspector />
+      </TooltipProvider>,
+    )
+
+    expect(await screen.findByTestId('inspector-overflow-warning')).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('smart-fit-font-size'))
+    await waitFor(() => expect(setTypographySpy).toHaveBeenCalled())
+    const smartFitArgs = setTypographySpy.mock.calls[0]![0]
+    expect(smartFitArgs[0]!.layer).toBe('element')
+    expect(smartFitArgs[0]!.typography.auto_fit).toBe(true)
+    expect(smartFitArgs[0]!.typography.size).toBeLessThan(48)
+
+    await user.click(screen.getByTestId('copy-typography-style'))
+    expect(useKoharuStore.getState().copiedTypography?.size).toBe(48)
+
+    act(() => {
+      useKoharuStore.setState({ selectedLayers: ['second'] })
+    })
+    await user.click(screen.getByTestId('paste-typography-style'))
+    await waitFor(() => expect(setTypographySpy).toHaveBeenCalledTimes(2))
+    expect(setTypographySpy).toHaveBeenLastCalledWith([
+      {
+        layer: 'second',
+        typography: expect.objectContaining({ size: 48 }),
+      },
+    ])
+  })
+
+  it('ignores CanvasWorkspace Delete/Backspace/Ctrl+Z and outside-rail PageRail Delete/Backspace in proofread mode', async () => {
+    installProject()
+    queryClient.setQueryData(pagesKey, [
+      {
+        id: 'page',
+        label: 'Page 1',
+        size: { width: 1000, height: 1500 },
+        source_asset: 'source',
+        layer_count: 1,
+      },
+      {
+        id: 'page-2',
+        label: 'Page 2',
+        size: { width: 1000, height: 1500 },
+        source_asset: 'source',
+        layer_count: 0,
+      },
+    ])
+    const deleteLayersSpy = vi.spyOn(commands, 'deleteLayers').mockResolvedValue(null)
+    const undoSpy = vi.spyOn(commands, 'undo').mockResolvedValue(null)
+    const deletePagesSpy = vi.spyOn(commands, 'deletePages').mockResolvedValue(null)
+    vi.spyOn(commands, 'getProject').mockResolvedValue(queryClient.getQueryData(projectKey) ?? null)
+    vi.spyOn(commands, 'getPages').mockResolvedValue(queryClient.getQueryData(pagesKey) ?? [])
+    vi.spyOn(commands, 'getPage').mockResolvedValue(queryClient.getQueryData(pageKey) ?? null)
+
+    useKoharuStore.setState({
+      workspaceMode: 'proofread',
+      selectedLayers: ['element'],
+      selectedPages: ['page', 'page-2'],
+    })
+
+    render(
+      <TooltipProvider>
+        <PageRail />
+        <CanvasWorkspace />
+        <button type='button' data-testid='proofread-control'>
+          Proofread Action
+        </button>
+      </TooltipProvider>,
+    )
+
+    const outsideButton = screen.getByTestId('proofread-control')
+    outsideButton.focus()
+
+    fireEvent.keyDown(outsideButton, { key: 'Delete' })
+    fireEvent.keyDown(outsideButton, { key: 'Backspace' })
+    fireEvent.keyDown(outsideButton, { key: 'z', ctrlKey: true })
+
+    expect(deleteLayersSpy).not.toHaveBeenCalled()
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(deletePagesSpy).not.toHaveBeenCalled()
+
+    // Multi-selected pages with empty selectedLayers must also not delete when focus is outside PageRail in proofread mode
+    act(() => {
+      useKoharuStore.setState({ selectedLayers: [] })
+    })
+    fireEvent.keyDown(outsideButton, { key: 'Delete' })
+    fireEvent.keyDown(outsideButton, { key: 'Backspace' })
+    expect(deletePagesSpy).not.toHaveBeenCalled()
+
+    // Positive control: switching back to canvas mode re-enables CanvasWorkspace shortcuts
+    act(() => {
+      useKoharuStore.setState({ workspaceMode: 'canvas', selectedLayers: ['element'] })
+    })
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(deleteLayersSpy).toHaveBeenCalledWith(['element']))
+  })
+
+  it('clears approvedTranslationLayers for overwritten non-TM layers in PageRail.handleTranslateChapter', async () => {
+    const user = userEvent.setup()
+    saveTranslationSettings({
+      ...DEFAULT_TRANSLATION_SETTINGS,
+      provider: 'openai',
+      apiKey: 'sk-test-key',
+    })
+
+    try {
+      const project: ProjectInfo = {
+        name: 'Approval Book',
+        revision: 2,
+        active_page: 'p1',
+        can_undo: false,
+        can_redo: false,
+      }
+      const p1: Page = {
+        id: 'p1',
+        label: 'Page 1',
+        size: { width: 1000, height: 1500 },
+        layers: [
+          {
+            ...textLayer,
+            id: 'l-new',
+            parent: 'p1',
+            content: {
+              ...textLayer.content,
+              id: 'c-new',
+              source: { text: 'おはよう', language: 'ja' },
+              translation: { text: 'Old', language: null },
+            },
+          },
+          {
+            ...textLayer,
+            id: 'l-tm',
+            parent: 'p1',
+            content: {
+              ...textLayer.content,
+              id: 'c-tm',
+              source: { text: 'ありがとう', language: 'ja' },
+              translation: { text: 'Thanks', language: null },
+            },
+          },
+        ],
+        regions: [],
+      }
+      const summaries: PageSummary[] = [
+        {
+          id: 'p1',
+          label: 'Page 1',
+          size: p1.size,
+          source_asset: null,
+          layer_count: 2,
+          chapter: 'Chapter 01',
+        },
+      ]
+
+      queryClient.setQueryData(projectKey, project)
+      queryClient.setQueryData(pagesKey, summaries)
+      queryClient.setQueryData(pageKey, p1)
+      useKoharuStore.setState({ preferences })
+      useKoharuStore.getState().loadApprovedLayersForProject(project.name)
+      useKoharuStore.getState().markLayersApproved(['l-new', 'l-tm'], project.name)
+
+      vi.spyOn(commands, 'getProject').mockResolvedValue(project)
+      vi.spyOn(commands, 'getPages').mockResolvedValue(summaries)
+      vi.spyOn(commands, 'getPage').mockResolvedValue(p1)
+      vi.spyOn(commands, 'selectPage').mockResolvedValue({ project, page: p1 })
+      vi.spyOn(commands, 'prepareCanvasPage').mockResolvedValue({ revision: 2, page: p1 } as any)
+      vi.spyOn(commands, 'lintGlossary').mockResolvedValue([])
+      vi.spyOn(commands, 'setTranslation').mockResolvedValue(null)
+      vi.spyOn(translationBatch, 'translatePageWithEngine').mockResolvedValue({
+        translations: {
+          'l-new': 'Good morning',
+          'l-tm': 'Thanks',
+        },
+        tmReusedLayerIds: ['l-tm'],
+        failedLayers: [],
+        visionUsed: false,
+      })
+
+      render(
+        <TooltipProvider>
+          <PageRail />
+        </TooltipProvider>,
+      )
+
+      await user.click(await screen.findByRole('button', { name: 'Folder actions' }))
+      await user.click(await screen.findByRole('menuitem', { name: /Translate Chapter/i }))
+
+      await waitFor(() => {
+        const approved = useKoharuStore.getState().approvedTranslationLayers
+        expect(approved['l-new']).toBeUndefined()
+        expect(approved['l-tm']).toBe(true)
+      })
+    } finally {
+      saveTranslationSettings({ ...DEFAULT_TRANSLATION_SETTINGS })
+    }
   })
 })

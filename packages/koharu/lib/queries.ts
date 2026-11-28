@@ -14,16 +14,22 @@ import { commands } from '@koharu/bridge/protocol'
 import type {
   BalloonShape,
   CharacterProfile,
+  EntityId,
   FontFamily,
   GlossaryEntryDraft,
   GlossaryEntryPatch,
   GlossaryImportStrategy,
   GlossaryView,
+  Page,
+  Preferences,
   ProjectInfo,
 } from '@koharu/bridge/protocol'
 
-import { call, reportError } from './backend'
+import { call, invoke, reportError } from './backend'
 import { createGlossaryEntryUpdateQueue, type GlossaryEntryUpdateQueue } from './glossary'
+import { clearProofreadAnchorPageId } from './proofread-commits'
+import { localProjectBackend, type LocalHydrationPayload } from './sources/local-project'
+import { hydrateLocalCanvasState, useKoharuStore } from './store'
 
 export const projectKey = ['project'] as const
 export const pagesKey = ['pages'] as const
@@ -78,7 +84,7 @@ export function usePage(enabled = true) {
 export function useGlossary(projectName: string | undefined) {
   return useQuery({
     queryKey: glossaryKey(projectName),
-    queryFn: () => commands.getGlossary(),
+    queryFn: () => call(commands.getGlossary),
     enabled: projectName !== undefined,
   })
 }
@@ -93,7 +99,7 @@ export function useFontPreview(font: FontFamily | undefined, enabled = true) {
     queryFn: async () => {
       if (!font) return null
       try {
-        return new Uint8Array(await commands.getFontPreview(font.name))
+        return new Uint8Array(await invoke(commands.getFontPreview, font.name))
       } catch {
         return null
       }
@@ -123,7 +129,7 @@ export function useImportPages() {
   const { run, busy } = useCommand(
     ['import-pages'],
     (source: Parameters<typeof commands.import>[0], chapter: string | null = null) =>
-      commands.import(source, chapter),
+      invoke(commands.import, source, chapter),
     'navigator.importing',
     () => refresh(projectKey, pagesKey, pageKey),
   )
@@ -200,7 +206,7 @@ export function useScanGlossary(projectName: string | undefined) {
   const scope = useGlossaryScope(projectName)
   return useMutation({
     mutationKey: ['glossary', projectName, 'scan'],
-    mutationFn: () => commands.scanGlossary(),
+    mutationFn: () => invoke(commands.scanGlossary),
     meta: { activity: 'glossary.scanning' },
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (result, _, captured) =>
@@ -214,7 +220,7 @@ export function useSetGlossaryEnabled(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'toggle'],
     mutationFn: ({ revision, enabled }: { revision: number; enabled: boolean }) =>
-      commands.setGlossaryEnabled(revision, enabled),
+      invoke(commands.setGlossaryEnabled, revision, enabled),
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (view, _, captured) => updateGlossaryCaches(scope, captured, view),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -226,7 +232,7 @@ export function useAddGlossaryEntry(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'add'],
     mutationFn: ({ revision, draft }: { revision: number; draft: GlossaryEntryDraft }) =>
-      commands.addGlossaryEntry(revision, draft),
+      invoke(commands.addGlossaryEntry, revision, draft),
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (view, _, captured) => updateGlossaryCaches(scope, captured, view),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -239,36 +245,44 @@ export function useUpdateGlossaryEntry(revision: number, projectName: string | u
     scope: GlossaryScope
     queue: GlossaryEntryUpdateQueue
   } | null>(null)
-  if (
-    owner.current === null ||
-    owner.current.scope.projectName !== scope.current.projectName ||
-    owner.current.scope.generation !== scope.current.generation
-  ) {
-    owner.current?.queue.cancel()
+  const revisionRef = useRef(revision)
+  revisionRef.current = revision
+
+  useEffect(() => {
     const ownerScope = captureGlossaryScope(scope)
     let nextOwner!: { scope: GlossaryScope; queue: GlossaryEntryUpdateQueue }
     nextOwner = {
       scope: ownerScope,
       queue: createGlossaryEntryUpdateQueue({
-        initialRevision: revision,
+        initialRevision: revisionRef.current,
         owner: ownerScope,
         isOwnerCurrent: (captured) =>
           owner.current === nextOwner && glossaryScopeIsCurrent(scope, captured),
         execute: (expectedRevision, id, patch) =>
-          commands.updateGlossaryEntry(expectedRevision, id, patch),
+          invoke(commands.updateGlossaryEntry, expectedRevision, id, patch),
         onResponse: async (view, current) => {
           if (current) await updateGlossaryCaches(scope, ownerScope, view)
         },
       }),
     }
     owner.current = nextOwner
-  }
-  useEffect(() => owner.current?.queue.setRevision(revision), [revision])
+    return () => {
+      nextOwner.queue.cancel()
+      if (owner.current === nextOwner) {
+        owner.current = null
+      }
+    }
+  }, [projectName, scope])
+
+  useEffect(() => {
+    owner.current?.queue.setRevision(revision)
+  }, [revision, projectName])
 
   return useMutation({
     mutationKey: ['glossary', projectName, 'update'],
     mutationFn: async ({ id, patch }: { id: string; patch: GlossaryEntryPatch }) => {
-      const mutationOwner = owner.current!
+      const mutationOwner = owner.current
+      if (!mutationOwner) return undefined
       try {
         return await mutationOwner.queue.enqueue(id, patch)
       } catch (error) {
@@ -286,7 +300,7 @@ export function useDeleteGlossaryEntries(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'delete'],
     mutationFn: ({ revision, ids }: { revision: number; ids: string[] }) =>
-      commands.deleteGlossaryEntries(revision, ids),
+      invoke(commands.deleteGlossaryEntries, revision, ids),
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (view, _, captured) => updateGlossaryCaches(scope, captured, view),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -298,7 +312,7 @@ export function useTranslateGlossaryEntries(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'translate'],
     mutationFn: ({ revision, ids }: { revision: number; ids: string[] | null }) =>
-      commands.translateGlossaryEntries(revision, ids),
+      invoke(commands.translateGlossaryEntries, revision, ids),
     meta: { activity: 'glossary.translating' },
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (_, __, captured) => updateGlossaryCaches(scope, captured),
@@ -311,7 +325,7 @@ export function useClassifyGlossaryEntries(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'classify'],
     mutationFn: ({ revision, ids }: { revision: number; ids: string[] | null }) =>
-      commands.classifyGlossaryEntries(revision, ids),
+      invoke(commands.classifyGlossaryEntries, revision, ids),
     meta: { activity: 'glossary.classifying' },
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (_, __, captured) => updateGlossaryCaches(scope, captured),
@@ -322,7 +336,7 @@ export function useClassifyGlossaryEntries(projectName: string | undefined) {
 export function usePreviewGlossaryImport(projectName: string | undefined) {
   return useMutation({
     mutationKey: ['glossary', projectName, 'import-preview'],
-    mutationFn: (document: string) => commands.previewGlossaryImport(document),
+    mutationFn: (document: string) => invoke(commands.previewGlossaryImport, document),
   })
 }
 
@@ -340,7 +354,14 @@ export function useApplyGlossaryImport(projectName: string | undefined) {
       document: string
       strategy: GlossaryImportStrategy
       confirmLanguageMismatch: boolean
-    }) => commands.applyGlossaryImport(revision, document, strategy, confirmLanguageMismatch),
+    }) =>
+      invoke(
+        commands.applyGlossaryImport,
+        revision,
+        document,
+        strategy,
+        confirmLanguageMismatch,
+      ),
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (view, _, captured) => updateGlossaryCaches(scope, captured, view),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -351,7 +372,7 @@ export function useExportGlossary(projectName: string | undefined) {
   const scope = useGlossaryScope(projectName)
   return useMutation({
     mutationKey: ['glossary', projectName, 'export'],
-    mutationFn: () => commands.exportGlossary(),
+    mutationFn: () => invoke(commands.exportGlossary),
     meta: { activity: 'glossary.exporting' },
     onMutate: () => captureGlossaryScope(scope),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -370,7 +391,7 @@ export function useUpdateCharacterProfile(projectName: string | undefined) {
       revision: number
       entryId: string
       profile: CharacterProfile | null
-    }) => commands.updateCharacterProfile(revision, entryId, profile),
+    }) => invoke(commands.updateCharacterProfile, revision, entryId, profile),
     onMutate: () => captureGlossaryScope(scope),
     onSuccess: (view, _, captured) => updateGlossaryCaches(scope, captured, view),
     onError: (error, _, captured) => recoverGlossaryMutation(scope, captured, error),
@@ -387,7 +408,7 @@ export function useSetBubbleSpeaker() {
       revision: number
       layer: string
       speaker: string | null
-    }) => commands.setBubbleSpeaker(revision, layer, speaker),
+    }) => invoke(commands.setBubbleSpeaker, revision, layer, speaker),
     onSuccess: async () => {
       await refresh(projectKey, pageKey)
     },
@@ -408,7 +429,7 @@ export function useSetBalloonShape() {
       revision: number
       layer: string
       shape: BalloonShape
-    }) => commands.setBalloonShape(revision, layer, shape),
+    }) => invoke(commands.setBalloonShape, revision, layer, shape),
     onSuccess: async () => {
       await refresh(projectKey, pageKey)
     },
@@ -422,7 +443,7 @@ export function useSetBalloonShape() {
 export function useGuessPageSpeakers() {
   return useMutation({
     mutationFn: ({ revision, page }: { revision: number; page: string }) =>
-      commands.guessPageSpeakers(revision, page),
+      invoke(commands.guessPageSpeakers, revision, page),
     onSuccess: async () => {
       await refresh(projectKey, pageKey)
     },
@@ -433,6 +454,147 @@ export function useGuessPageSpeakers() {
   })
 }
 
+function matchesQueryKey(key: QueryKey, target: readonly unknown[]): boolean {
+  return (
+    Array.isArray(key) &&
+    key.length === target.length &&
+    target.every((value, index) => key[index] === value)
+  )
+}
+
 export async function refresh(...keys: QueryKey[]): Promise<void> {
-  await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+  const invalidations: QueryKey[] = [...keys]
+  if (keys.some((key) => matchesQueryKey(key, pageKey))) {
+    const activePageId =
+      queryClient.getQueryData<Page | null>(pageKey)?.id ??
+      queryClient.getQueryData<ProjectInfo | null>(projectKey)?.active_page
+    if (activePageId) {
+      const prepKey = preparedPageKey(activePageId)
+      if (!keys.some((key) => matchesQueryKey(key, prepKey))) {
+        invalidations.push(prepKey)
+      }
+    }
+  }
+  if (keys.some((key) => matchesQueryKey(key, pagesKey))) {
+    const hasRunningJob = Object.values(useKoharuStore.getState().jobs).some(
+      (job) => job.state === 'running',
+    )
+    if (!hasRunningJob && !keys.some((key) => matchesQueryKey(key, ['prepared-page']))) {
+      invalidations.push(['prepared-page'])
+    }
+  }
+  await Promise.all(invalidations.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}
+
+export function hydrateImportedProject(
+  hydration: LocalHydrationPayload,
+  fallbackPreferences?: Preferences | null,
+): void {
+  queryClient.setQueryData(projectKey, hydration.project)
+  queryClient.setQueryData(pagesKey, hydration.pages)
+  queryClient.setQueryData(pageKey, hydration.activePage)
+  for (const thumb of hydration.thumbnails) {
+    queryClient.setQueryData(['thumbnail', thumb.asset], thumb.bytes)
+  }
+  const activePageId = hydration.activePage?.id ?? hydration.project.active_page
+  const size: [number, number] = hydration.activePage
+    ? [hydration.activePage.size.width, hydration.activePage.size.height]
+    : [0, 0]
+  hydrateLocalCanvasState(activePageId, hydration.project.revision, size, fallbackPreferences)
+}
+
+localProjectBackend.subscribeState((hydration) => {
+  if (!hydration) {
+    queryClient.setQueryData(projectKey, null)
+    queryClient.setQueryData(pagesKey, [])
+    queryClient.setQueryData(pageKey, null)
+    clearProofreadAnchorPageId()
+    useKoharuStore.getState().loadApprovedLayersForProject(undefined)
+    useKoharuStore.setState({
+      selectedPages: [],
+      selectedLayers: [],
+      canvasPage: null,
+      canvasRevision: null,
+      canvasGeneration: 0,
+      canvasSize: [0, 0],
+      layerFrames: {},
+      workspaceMode: 'canvas',
+      tmReusedLayers: {},
+      approvedTranslationLayers: {},
+      chapterQaIssues: {},
+      manualQaIssues: null,
+      qaLastUpdatedSource: 'none',
+    })
+    return
+  }
+
+  const previousProject = queryClient.getQueryData<ProjectInfo | null>(projectKey)
+  const previousPageId = previousProject?.active_page
+  queryClient.setQueryData(projectKey, hydration.project)
+  queryClient.setQueryData(pagesKey, hydration.pages)
+  queryClient.setQueryData(pageKey, hydration.activePage)
+  for (const thumb of hydration.thumbnails) {
+    queryClient.setQueryData(['thumbnail', thumb.asset], thumb.bytes)
+  }
+
+  const nextPageId = hydration.activePage?.id ?? hydration.project.active_page
+  const nextSize: [number, number] = hydration.activePage
+    ? [hydration.activePage.size.width, hydration.activePage.size.height]
+    : [0, 0]
+  const projectChanged = previousProject?.name !== hydration.project.name
+  const revisionChanged = previousProject?.revision !== hydration.project.revision
+  const pageChanged = previousPageId !== nextPageId || projectChanged
+  if (projectChanged || revisionChanged) {
+    queryClient.setQueryData(glossaryKey(hydration.project.name), localProjectBackend.getGlossary())
+    void queryClient.invalidateQueries({ queryKey: glossaryKey(hydration.project.name), exact: true })
+  }
+  if (projectChanged) {
+    useKoharuStore.getState().loadApprovedLayersForProject(hydration.project.name)
+    clearProofreadAnchorPageId()
+  }
+  useKoharuStore.setState((state) => ({
+    initialized: true,
+    canvasPage: nextPageId,
+    canvasRevision: hydration.project.revision,
+    canvasGeneration: 0,
+    canvasSize: nextSize,
+    layerFrames: pageChanged ? {} : state.layerFrames,
+    selectedPages: pageChanged ? (nextPageId ? [nextPageId] : []) : state.selectedPages,
+    selectedLayers: pageChanged ? [] : state.selectedLayers,
+    ...(projectChanged
+      ? {
+          workspaceMode: 'canvas' as const,
+          tmReusedLayers: {},
+          chapterQaIssues: {},
+          manualQaIssues: null,
+          qaLastUpdatedSource: 'none' as const,
+        }
+      : {}),
+  }))
+})
+
+let focusRequestSequence = 0
+
+export async function focusPageEntity(pageId: EntityId, entityId: EntityId): Promise<void> {
+  const requestId = ++focusRequestSequence
+  const activePage = queryClient.getQueryData<ProjectInfo | null>(projectKey)?.active_page
+  if (pageId === activePage) {
+    useKoharuStore.getState().selectPages([pageId])
+    useKoharuStore.getState().selectLayers([entityId])
+    return
+  }
+
+  const selection = await call(commands.selectPage, pageId)
+  if (requestId !== focusRequestSequence) return
+
+  if (selection?.project && selection?.page) {
+    queryClient.setQueryData(projectKey, selection.project)
+    queryClient.setQueryData(pageKey, selection.page)
+  } else {
+    await refresh(projectKey, pageKey)
+    if (requestId !== focusRequestSequence) return
+  }
+
+  useKoharuStore.getState().selectPages([pageId])
+  useKoharuStore.getState().selectLayers([entityId])
 }

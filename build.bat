@@ -36,6 +36,8 @@ if /i "%~1"=="test" goto custom_run_tests
 if /i "%~1"=="dev" goto custom_dev_server
 if "%~1"=="10" goto custom_eval_detection
 if /i "%~1"=="eval" goto custom_eval_detection
+if "%~1"=="11" goto launch_agy_bridge
+if /i "%~1"=="agy" goto launch_agy_bridge
 
 :main_menu
 cls
@@ -59,12 +61,13 @@ echo    [7] Build Koharu EXE Installer (.koharu)
 echo    [8] Build Koharu Custom EXE Installer (.koharu-custom)
 echo    [9] Build Both EXE Installers (Normal ^& Custom)
 echo    [10] Run Detection Benchmark Evaluation
+echo    [11] Launch Koharu + AGY Bridge
 echo.
 echo    [3] Exit (or Q)
 echo.
 echo ============================================================
 set choice=
-set /p choice="Enter choice [1-3, 7-10, Q]: "
+set /p choice="Enter choice [1-3, 7-11, Q]: "
 if defined choice set choice=!choice: =!
 
 if /i "%choice%"=="Q" goto exit_script
@@ -75,6 +78,8 @@ if "%choice%"=="7" goto custom_build_normal
 if "%choice%"=="8" goto custom_build_custom
 if "%choice%"=="9" goto custom_build_both
 if "%choice%"=="10" goto custom_eval_detection
+if "%choice%"=="11" goto launch_agy_bridge
+if /i "%choice%"=="agy" goto launch_agy_bridge
 if /i "%choice%"=="dist" goto custom_open_dist
 if /i "%choice%"=="fast" goto custom_fast_build
 if /i "%choice%"=="gate" goto custom_full_gate
@@ -156,13 +161,14 @@ echo    [8] Build Koharu Custom EXE Installer (Custom Path: .koharu-custom)
 echo    [9] Build Both EXE Installers (Normal ^& Custom)
 echo.
 echo    [10] Run Detection Benchmark Evaluation (scripts/eval_detection.ts)
+echo    [11] Launch Koharu + AGY Bridge (scripts/start-koharu-agy.bat)
 echo.
 echo    [O] Open Output Folder (target\release\bundle\setup)
 echo    [B] Back to Main Menu
 echo.
 echo ============================================================
 set custom_choice=
-set /p custom_choice="Enter choice [1-10, O, B]: "
+set /p custom_choice="Enter choice [1-11, O, B]: "
 if defined custom_choice set custom_choice=!custom_choice: =!
 
 if /i "%custom_choice%"=="B" goto main_menu
@@ -177,6 +183,8 @@ if "%custom_choice%"=="7" goto custom_build_normal
 if "%custom_choice%"=="8" goto custom_build_custom
 if "%custom_choice%"=="9" goto custom_build_both
 if "%custom_choice%"=="10" goto custom_eval_detection
+if "%custom_choice%"=="11" goto launch_agy_bridge
+if /i "%custom_choice%"=="agy" goto launch_agy_bridge
 
 echo.
 echo [!] Invalid selection.
@@ -415,6 +423,18 @@ echo Output Folder: %~dp0target\release\bundle\setup
 echo ============================================================
 pause
 goto custom_menu
+
+:launch_agy_bridge
+cls
+echo ============================================================
+echo              LAUNCHING KOHARU + AGY BRIDGE
+echo ============================================================
+call "%~dp0scripts\start-koharu-agy.bat" %~2
+if %ERRORLEVEL% NEQ 0 goto build_failed
+if /i "%~1"=="11" exit /b 0
+if /i "%~1"=="agy" exit /b 0
+pause
+goto main_menu
 
 :custom_open_dist
 cls

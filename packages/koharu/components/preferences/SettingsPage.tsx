@@ -30,6 +30,7 @@ import { refreshPreferences, refreshTranslationModels, savePreferences } from '@
 import { supportedLanguages } from '@/lib/i18n'
 import { pageKey, refresh } from '@/lib/queries'
 import {
+  DEFAULT_GLASS_SETTINGS,
   receivePreferences,
   useKoharuStore,
   type GlassSettings,
@@ -84,6 +85,7 @@ export function SettingsPage() {
   const lastSaved = useRef<string | null>(null)
   const lastSavedProviders = useRef<string | null>(null)
   const lastSavedTypesetting = useRef<string | null>(null)
+  const initializedForOpen = useRef(false)
   const saveGeneration = useRef(0)
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
   const lastPending = useRef<{ serialized: string; promise: Promise<Preferences> } | null>(null)
@@ -144,7 +146,18 @@ export function SettingsPage() {
   }, [open])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      initializedForOpen.current = false
+      return
+    }
+    const isDirty =
+      initializedForOpen.current &&
+      currentDraft.current !== null &&
+      lastSaved.current !== null &&
+      currentDraft.current !== lastSaved.current
+    if (isDirty) return
+
+    initializedForOpen.current = true
     setPipeline(preferences?.pipeline ?? null)
     setProviders(preferences?.providers ?? null)
     setTypesetting(preferences?.typesetting ?? null)
@@ -189,8 +202,8 @@ export function SettingsPage() {
               return
             }
             void saveDraft(pipeline, providers, typesetting)
-              .then(() => setOpen(false))
               .catch(() => undefined)
+              .finally(() => setOpen(false))
           }}
         >
           <ArrowLeft className='size-4' /> {t('settings.backToEditor')}
@@ -268,29 +281,32 @@ function AppearancePreferences() {
     | Partial<GlassSettings>
     | undefined
   const glassSettings = {
-    enabled: typeof rawGlassSettings?.enabled === 'boolean' ? rawGlassSettings.enabled : false,
+    enabled:
+      typeof rawGlassSettings?.enabled === 'boolean'
+        ? rawGlassSettings.enabled
+        : DEFAULT_GLASS_SETTINGS.enabled,
     blur:
       typeof rawGlassSettings?.blur === 'number' && Number.isFinite(rawGlassSettings.blur)
         ? rawGlassSettings.blur
-        : 16,
+        : DEFAULT_GLASS_SETTINGS.blur,
     opacity:
       typeof rawGlassSettings?.opacity === 'number' && Number.isFinite(rawGlassSettings.opacity)
         ? rawGlassSettings.opacity
-        : 0.8,
+        : DEFAULT_GLASS_SETTINGS.opacity,
     animatedAurora:
       typeof rawGlassSettings?.animatedAurora === 'boolean'
         ? rawGlassSettings.animatedAurora
-        : true,
+        : DEFAULT_GLASS_SETTINGS.animatedAurora,
     auroraSpeed:
       typeof rawGlassSettings?.auroraSpeed === 'number' &&
       Number.isFinite(rawGlassSettings.auroraSpeed)
         ? Math.min(2.0, Math.max(0.5, rawGlassSettings.auroraSpeed))
-        : 1,
+        : DEFAULT_GLASS_SETTINGS.auroraSpeed,
     auroraIntensity:
       typeof rawGlassSettings?.auroraIntensity === 'number' &&
       Number.isFinite(rawGlassSettings.auroraIntensity)
         ? Math.min(1.0, Math.max(0.3, rawGlassSettings.auroraIntensity))
-        : 0.85,
+        : DEFAULT_GLASS_SETTINGS.auroraIntensity,
   }
   const setGlassSettings = useKoharuStore((state) => state.setGlassSettings)
   const themes = [
@@ -737,7 +753,20 @@ function GlassPreviewCard({
                 </p>
                 <p className='text-[10.5px] text-muted-foreground'>
                   {enabled
-                    ? `${blur}px blur • ${opacityPercent}% opacity${animatedAurora ? ` • Aurora ${auroraSpeed.toFixed(1)}x (${intensityPercent}%)` : ' • Static Glass'}`
+                    ? animatedAurora
+                      ? t('settings.appearance.glassSummaryAnimated', {
+                          blur,
+                          opacity: opacityPercent,
+                          speed: auroraSpeed.toFixed(1),
+                          intensity: intensityPercent,
+                          defaultValue:
+                            '{{blur}}px blur • {{opacity}}% opacity • Aurora {{speed}}x ({{intensity}}%)',
+                        })
+                      : t('settings.appearance.glassSummaryStatic', {
+                          blur,
+                          opacity: opacityPercent,
+                          defaultValue: '{{blur}}px blur • {{opacity}}% opacity • Static Glass',
+                        })
                     : t(
                         'settings.appearance.glassPreviewDisabled',
                         'Enable Acrylic Glass Theme above to activate.',
@@ -754,7 +783,9 @@ function GlassPreviewCard({
                     : 'bg-muted text-muted-foreground',
                 )}
               >
-                {enabled ? 'Active Glass' : 'Disabled'}
+                {enabled
+                  ? t('settings.appearance.glassStatusActive', 'Active Glass')
+                  : t('settings.appearance.glassStatusDisabled', 'Disabled')}
               </span>
             </div>
           </div>
@@ -771,6 +802,7 @@ function ShortcutPreferences() {
   const actions: ShortcutAction[] = [
     'select',
     'text',
+    'detect_text',
     'draw',
     'eraser',
     'color_picker',

@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronDown } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ModelPicker } from '@/components/controls/ModelPicker'
@@ -19,6 +19,7 @@ import type {
   TranslationConfig as TranslationSettings,
 } from '@koharu/bridge/protocol'
 import { Badge } from '@koharu/ui/components/badge'
+import { Input } from '@koharu/ui/components/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@koharu/ui/components/popover'
 import {
   Select,
@@ -43,6 +44,13 @@ export function TranslationPreferences({
   onChange: (value: TranslationSettings) => void
 }) {
   const { t } = useTranslation()
+  const [contextWindowDraft, setContextWindowDraft] = useState(
+    String(value.context_window_pages ?? 3),
+  )
+
+  useEffect(() => {
+    setContextWindowDraft(String(value.context_window_pages ?? 3))
+  }, [value.context_window_pages])
   const [modelOpen, setModelOpen] = useState(false)
   const selected =
     modelChoices.find((candidate) => modelKey(candidate) === modelKey(value.model)) ?? null
@@ -143,6 +151,42 @@ export function TranslationPreferences({
               ))}
             </SelectContent>
           </Select>
+        </PreferenceRow>
+        <PreferenceRow
+          title={t('settings.translation.contextWindowPages', 'Context window pages')}
+          description={t(
+            'settings.translation.contextWindowPagesDescription',
+            'Number of preceding pages (including across chapter boundaries) included as translation context.',
+          )}
+        >
+          <Input
+            type='number'
+            min={0}
+            max={10}
+            aria-label={t('settings.translation.contextWindowPages', 'Context window pages')}
+            value={contextWindowDraft}
+            className='h-8 w-24 text-[11px] tabular-nums'
+            onChange={(event) => {
+              const raw = event.currentTarget.value
+              setContextWindowDraft(raw)
+              if (raw.trim() === '') return
+              const parsed = Number.parseInt(raw, 10)
+              if (Number.isFinite(parsed)) {
+                const clamped = Math.min(10, Math.max(0, parsed))
+                onChange({ ...value, context_window_pages: clamped })
+              }
+            }}
+            onBlur={() => {
+              const parsed = Number.parseInt(contextWindowDraft, 10)
+              const clamped = Number.isFinite(parsed)
+                ? Math.min(10, Math.max(0, parsed))
+                : (value.context_window_pages ?? 3)
+              setContextWindowDraft(String(clamped))
+              if (clamped !== value.context_window_pages) {
+                onChange({ ...value, context_window_pages: clamped })
+              }
+            }}
+          />
         </PreferenceRow>
         <PreferenceRow
           title={t('model.instructions')}

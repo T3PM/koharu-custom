@@ -7,8 +7,11 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
   Brush,
   ChevronDown,
+  ClipboardCopy,
+  ClipboardPaste,
   Eye,
   EyeOff,
   Folder,
@@ -20,8 +23,10 @@ import {
   Languages,
   LoaderCircle,
   RotateCcw,
+  Sparkles,
   Trash2,
   Type,
+  Wand2,
 } from 'lucide-react'
 import { type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 import { ColorWell } from '@/components/controls/ColorWell'
 import { CommitTextarea } from '@/components/controls/CommitTextarea'
 import { FontPicker } from '@/components/controls/FontPicker'
+import { triggerAgyPreparePage, useAgyBridgeOnline } from '@/lib/agy-host-relay'
 import { call, reportError } from '@/lib/backend'
 import {
   expandLayerSelection,
@@ -39,9 +45,15 @@ import {
 } from '@/lib/document'
 import { TranslationSettingsPopover } from '@/components/editor/TranslationSettingsPopover'
 import { GlossarySettingsPopover } from '@/components/editor/GlossarySettingsPopover'
-import { executeTranslation, loadTranslationSettings } from '@/lib/translation'
+import { detectTextOverflow, estimateOptimalFontSize, getTargetBubbleBox } from '@/lib/text-metrics'
+import {
+  buildPageTranslationContext,
+  executeTranslation,
+  loadTranslationSettings,
+} from '@/lib/translation'
 import {
   pageKey,
+  preparedPageKey,
   projectKey,
   queryClient,
   refresh,
@@ -49,6 +61,7 @@ import {
   useGlossary,
   useGuessPageSpeakers,
   usePage,
+  usePages,
   useProject,
   useSetBalloonShape,
   useSetBubbleSpeaker,
@@ -58,6 +71,7 @@ import { previewCanvasOpacity } from '@koharu/bridge/canvas'
 import {
   commands,
   type BalloonShape,
+  type CanvasPagePreparation,
   type EntityId,
   type FontFamily,
   type FontStyle,
@@ -70,8 +84,10 @@ import { Button } from '@koharu/ui/components/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@koharu/ui/components/dropdown-menu'
 import {
@@ -90,6 +106,7 @@ import {
   SelectValue,
 } from '@koharu/ui/components/select'
 import { Slider } from '@koharu/ui/components/slider'
+import { toast } from '@koharu/ui/components/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@koharu/ui/components/tooltip'
 
 const defaultFont: FontFamily = {
@@ -128,18 +145,197 @@ const defaultTypography: Typography = {
 
 export function Inspector() {
   const { t } = useTranslation()
+  const page = usePage().data
+  const selectedIds = useKoharuStore((state) => state.selectedLayers)
+  const layerFrames = useKoharuStore((state) => state.layerFrames)
+  const copiedTypography = useKoharuStore((state) => state.copiedTypography)
+  const typographyPresets = useKoharuStore((state) => state.typographyPresets)
+  const setCopiedTypography = useKoharuStore((state) => state.setCopiedTypography)
+  const addTypographyPreset = useKoharuStore((state) => state.addTypographyPreset)
+  const removeTypographyPreset = useKoharuStore((state) => state.removeTypographyPreset)
+
+  const expandedSelection = page ? expandLayerSelection(page.layers, selectedIds) : []
+  const selectedText =
+    page?.layers.filter(isTextLayer).filter((layer) => expandedSelection.includes(layer.id)) ?? []
+  const currentText = selectedText[0]
+
+  const applyTypographyBatch = (updates: { layer: EntityId; typography: Typography }[]) => {
+    if (!updates.length) return
+    void call(commands.setTypography, updates)
+      .then(() => refresh(projectKey, pageKey))
+      .catch(() => undefined)
+  }
+
+  const handleSmartFit = () => {
+    if (!page || selectedText.length === 0) return
+    const updates = selectedText.map((layer) => {
+      const base = layer.typography ?? defaultTypography
+      const text = (layer.content.translation?.text || layer.content.source?.text || '').trim()
+      const box = getTargetBubbleBox(layer, page, layerFrames)
+      const optimalSize = box
+        ? estimateOptimalFontSize(text, box.width, box.height, base.writing_mode)
+        : (base.size ?? 20)
+      return {
+        layer: layer.id,
+        typography: {
+          ...base,
+          size: optimalSize,
+          auto_fit: true,
+        },
+      }
+    })
+    applyTypographyBatch(updates)
+  }
+
+  const handleCopyStyle = () => {
+    if (!currentText) return
+    setCopiedTypography({ ...(currentText.typography ?? defaultTypography) })
+  }
+
+  const handlePasteStyle = () => {
+    if (!copiedTypography || selectedText.length === 0) return
+    applyTypographyBatch(
+      selectedText.map((layer) => ({
+        layer: layer.id,
+        typography: { ...copiedTypography },
+      })),
+    )
+  }
+
+  const handleApplyPreset = (presetTypography: Typography) => {
+    if (selectedText.length > 0) {
+      applyTypographyBatch(
+        selectedText.map((layer) => ({
+          layer: layer.id,
+          typography: { ...presetTypography },
+        })),
+      )
+    }
+  }
+
+  const handleSaveCurrentPreset = () => {
+    if (!currentText) return
+    const typo = currentText.typography ?? defaultTypography
+    const fontLabel = typo.preferred_font ?? 'Custom'
+    const sizeLabel = typo.size ? `${Math.round(typo.size)}px` : 'Auto'
+    addTypographyPreset(`${fontLabel} ${sizeLabel}`, typo)
+  }
+
   return (
     <aside className='flex h-full min-h-0 flex-col bg-transparent'>
-      <div className='flex h-8 shrink-0 items-center gap-1.5 border-b border-border/80 px-2'>
-        <Type className='size-3 text-primary' />
-        <h2 className='text-[10px] font-semibold'>{t('inspector.type')}</h2>
-      </div>
+      <section className='min-w-0 shrink-0 border-b border-border/60'>
+        <div className='flex h-8 shrink-0 items-center justify-between gap-1 border-b border-border/40 px-3'>
+          <div className='flex min-w-0 items-center gap-1.5'>
+            <Type className='size-3 shrink-0 text-primary' />
+            <h2 className='truncate text-[10px] font-semibold'>{t('inspector.type')}</h2>
+          </div>
 
-      <section className='h-48 min-w-0 shrink-0 overflow-hidden border-b'>
+          <div className='flex shrink-0 items-center gap-0.5'>
+            <Button
+              type='button'
+              size='icon-xs'
+              variant='ghost'
+              data-testid='smart-fit-font-size'
+              aria-label={t('inspector.smartFit', 'Smart Auto-Fit Font Size')}
+              title={t('inspector.smartFit', 'Smart Auto-Fit Font Size')}
+              disabled={!page || selectedText.length === 0}
+              className='size-5 text-muted-foreground hover:text-foreground'
+              onClick={handleSmartFit}
+            >
+              <Wand2 className='size-3' />
+            </Button>
+            <Button
+              type='button'
+              size='icon-xs'
+              variant='ghost'
+              data-testid='copy-typography-style'
+              aria-label={t('inspector.copyStyle', 'Copy Typography Style (Ctrl+Alt+C)')}
+              title={t('inspector.copyStyle', 'Copy Typography Style (Ctrl+Alt+C)')}
+              disabled={!currentText}
+              className='size-5 text-muted-foreground hover:text-foreground'
+              onClick={handleCopyStyle}
+            >
+              <ClipboardCopy className='size-3' />
+            </Button>
+            <Button
+              type='button'
+              size='icon-xs'
+              variant='ghost'
+              data-testid='paste-typography-style'
+              aria-label={t('inspector.pasteStyle', 'Paste Typography Style (Ctrl+Alt+V)')}
+              title={t('inspector.pasteStyle', 'Paste Typography Style (Ctrl+Alt+V)')}
+              disabled={!copiedTypography || selectedText.length === 0}
+              className='size-5 text-muted-foreground hover:text-foreground'
+              onClick={handlePasteStyle}
+            >
+              <ClipboardPaste className='size-3' />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type='button'
+                    size='icon-xs'
+                    variant='ghost'
+                    data-testid='typography-presets-trigger'
+                    aria-label={t('inspector.presets', 'Typography Style Presets')}
+                    title={t('inspector.presets', 'Typography Style Presets')}
+                    className='size-5 text-muted-foreground hover:text-foreground'
+                  />
+                }
+              >
+                <Sparkles className='size-3' />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-56 p-1 text-xs'>
+                {typographyPresets.map((preset) => (
+                  <div key={preset.id} className='flex items-center gap-1'>
+                    <DropdownMenuItem
+                      className='min-w-0 flex-1 text-[11px]'
+                      onClick={() => handleApplyPreset(preset.typography)}
+                    >
+                      <span className='truncate'>{preset.name}</span>
+                    </DropdownMenuItem>
+                    {!preset.builtIn && (
+                      <Button
+                        type='button'
+                        size='icon-xs'
+                        variant='ghost'
+                        aria-label={t('inspector.deletePreset', {
+                          name: preset.name,
+                          defaultValue: `Delete ${preset.name}`,
+                        })}
+                        className='size-5 shrink-0 text-muted-foreground hover:text-destructive'
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          removeTypographyPreset(preset.id)
+                        }}
+                      >
+                        <Trash2 className='size-2.5' />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {currentText && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-testid='save-typography-preset'
+                      className='text-[11px] font-medium text-primary'
+                      onClick={handleSaveCurrentPreset}
+                    >
+                      <BookmarkPlus className='size-3.5' />
+                      <span>{t('inspector.savePreset', 'Save current style as preset')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
         <TypeInspector />
       </section>
 
-      <section className='flex min-h-0 flex-1 flex-col'>
+      <section className='flex min-h-0 flex-1 flex-col overflow-hidden'>
         <LayersInspector />
       </section>
     </aside>
@@ -151,6 +347,7 @@ function TypeInspector() {
   const borderWidthId = useId()
   const page = usePage().data
   const selectedIds = useKoharuStore((state) => state.selectedLayers)
+  const layerFrames = useKoharuStore((state) => state.layerFrames)
   const availableFonts = useFonts().data
   const expandedSelection = page ? expandLayerSelection(page.layers, selectedIds) : []
   const selected =
@@ -210,10 +407,45 @@ function TypeInspector() {
   const writingModeChoice = typography.writing_mode ?? 'Auto'
   const effectiveAlignment =
     typography.alignment ?? (writingMode === 'Vertical' ? 'Start' : 'Center')
+  const overflowInfo = current && page ? detectTextOverflow(current, page, layerFrames) : null
 
   return (
-    <div className='min-w-0 p-2' data-testid='type-inspector' aria-disabled={disabled}>
-      <div className='grid min-w-0 gap-1.5'>
+    <div className='min-w-0 px-3 py-2.5' data-testid='type-inspector' aria-disabled={disabled}>
+      {overflowInfo?.isOverflowing ? (
+        <div
+          className='mb-1.5 flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-800 dark:text-amber-300'
+          data-testid='inspector-overflow-warning'
+        >
+          <span className='truncate font-medium'>
+            {overflowInfo.reason ?? t('inspector.overflowWarning', 'Text overflows bubble')}
+          </span>
+          <Button
+            size='sm'
+            variant='outline'
+            className='h-5 shrink-0 border-amber-500/40 bg-background/80 px-1.5 text-[10px]'
+            onClick={() => {
+              if (overflowInfo.reason === 'Frame exceeds bubble region' && current?.automatic_region) {
+                void call(commands.setGeometry, [{ layer: current.id, points: null }])
+                  .then(() => refresh(projectKey, pageKey))
+                  .catch(() => undefined)
+                return
+              }
+              apply((value) => ({
+                ...value,
+                size: overflowInfo.recommendedSize,
+                auto_fit: true,
+              }))
+            }}
+          >
+            {overflowInfo.reason === 'Frame exceeds bubble region' && current?.automatic_region
+              ? t('inspector.resetFrame', 'Reset frame')
+              : t('inspector.fitSize', 'Fit {{size}}px', {
+                  size: overflowInfo.recommendedSize,
+                })}
+          </Button>
+        </div>
+      ) : null}
+      <div className='grid min-w-0 gap-2'>
         <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_2.5rem] gap-1.5'>
           <InspectorField label={t('inspector.font')}>
             <FontPicker
@@ -324,7 +556,7 @@ function TypeInspector() {
 
         <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(6.5rem,1fr)] gap-1.5'>
           <InspectorField label={t('inspector.alignment')}>
-            <div className='grid h-6 grid-cols-3 rounded-md border border-input bg-background p-px'>
+            <div className='grid h-6 grid-cols-3 gap-0.5 rounded-lg border border-input/80 bg-background/70 p-0.5'>
               {(
                 [
                   [
@@ -355,7 +587,7 @@ function TypeInspector() {
                   aria-pressed={effectiveAlignment === alignment}
                   disabled={disabled}
                   data-active={effectiveAlignment === alignment}
-                  className='grid place-items-center rounded-[4px] text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary/90'
+                  className='grid place-items-center rounded-[5px] border border-transparent text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45 data-[active=true]:border-primary/45 data-[active=true]:bg-primary/20 data-[active=true]:text-accent-foreground data-[active=true]:hover:bg-primary/25 data-[active=true]:disabled:opacity-70'
                   onClick={() =>
                     apply((value) => ({
                       ...value,
@@ -372,6 +604,11 @@ function TypeInspector() {
             <Select
               disabled={disabled}
               value={writingModeChoice}
+              items={{
+                Auto: t('inspector.auto'),
+                Horizontal: t('inspector.horizontal'),
+                Vertical: t('inspector.vertical'),
+              }}
               onValueChange={(writing_mode) =>
                 apply((value) => ({
                   ...value,
@@ -511,6 +748,7 @@ function displayedLayers(layers: Layer[], page: EntityId) {
 function LayersInspector() {
   const { t } = useTranslation()
   const page = usePage().data
+  const pages = usePages().data
   const project = useProject().data
   const glossary = useGlossary(project?.name).data
   const selected = useKoharuStore((state) => state.selectedLayers)
@@ -527,6 +765,14 @@ function LayersInspector() {
     if (!page) return
     if (layer.type !== 'text' && !isGroupLayer(layer)) return
 
+    const pageList = pages ?? []
+    const currentIndex = pageList.findIndex((p) => p.id === page.id)
+    const prevPageSummary = currentIndex > 0 ? pageList[currentIndex - 1] : null
+    const prevPrepared = prevPageSummary
+      ? queryClient.getQueryData<CanvasPagePreparation>(preparedPageKey(prevPageSummary.id))
+      : undefined
+    const translatedOverrides: Record<EntityId, string> = {}
+
     const translateSingleText = async (textLayer: Layer) => {
       if (textLayer.type !== 'text') return
       const sourceText = textLayer.content.source?.text ?? ''
@@ -542,8 +788,23 @@ function LayersInspector() {
       }
 
       const glossaryEntries = glossary?.enabled ? glossary.entries : []
-      const translated = await executeTranslation(sourceText, settings, targetLang, glossaryEntries)
+      const contextLines = buildPageTranslationContext(
+        page,
+        textLayer.id,
+        prevPrepared?.page ?? null,
+        glossaryEntries,
+        translatedOverrides,
+      )
+      const translated = await executeTranslation(
+        sourceText,
+        settings,
+        targetLang,
+        glossaryEntries,
+        undefined,
+        { speakerId: textLayer.speaker, contextLines },
+      )
       if (translated) {
+        translatedOverrides[textLayer.id] = translated
         await call(commands.setTranslation, textLayer.id, translated)
       }
     }
@@ -579,14 +840,14 @@ function LayersInspector() {
             try {
               await translateSingleText(child)
             } catch (childError) {
-              console.error(`Failed to translate child layer ${child.id} in folder:`, childError)
+              reportError(childError)
             }
           }
         }
       }
       await refresh(projectKey, pageKey)
     } catch (error) {
-      console.error('Translation error:', error)
+      reportError(error)
     } finally {
       setTranslatingLayer(null)
     }
@@ -621,6 +882,7 @@ function LayersInspector() {
     void call(commands.moveLayer, layer.id, parent, target).then(
       (next) => {
         queryClient.setQueryData(pageKey, next)
+        void queryClient.invalidateQueries({ queryKey: preparedPageKey(page.id) })
         setMovingLayer(null)
         void refresh(projectKey)
       },
@@ -676,7 +938,7 @@ function LayersInspector() {
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
-      <header className='flex h-8 shrink-0 items-center gap-1.5 border-b border-border/80 px-2'>
+      <header className='flex h-8 shrink-0 items-center gap-1.5 border-b border-border/40 px-3'>
         <Layers3 className='size-3 text-primary' />
         <h2 className='text-[10px] font-semibold'>{t('layers.title')}</h2>
         <span className='text-[9px] text-muted-foreground tabular-nums'>
@@ -684,7 +946,7 @@ function LayersInspector() {
         </span>
       </header>
 
-      <ScrollArea className='min-h-0 flex-1'>
+      <ScrollArea className='min-h-0 flex-1 overflow-hidden' viewportClassName='pb-3'>
         <div className='py-0.5'>
           {layers.map(({ layer, index, depth }) => {
             const locked = isLockedLayer(layer)
@@ -920,6 +1182,8 @@ function LayerEditor({
   const setBubbleSpeaker = useSetBubbleSpeaker()
   const setBalloonShape = useSetBalloonShape()
   const guessPageSpeakers = useGuessPageSpeakers()
+  const agyOnline = useAgyBridgeOnline()
+  const [agyPreparing, setAgyPreparing] = useState(false)
   const personEntries = useMemo(
     () => glossary?.entries.filter((e) => e.kind === 'person') ?? [],
     [glossary],
@@ -1089,10 +1353,31 @@ function LayerEditor({
                     variant='ghost'
                     size='xs'
                     className='h-4 px-1 text-[8px] text-muted-foreground hover:text-foreground'
-                    disabled={!project || guessPageSpeakers.isPending}
+                    title={agyOnline ? t('inspector.autoDetectAgy', 'Auto-detect with AGY Director') : undefined}
+                    disabled={!project || guessPageSpeakers.isPending || agyPreparing}
                     onClick={() => {
                       if (!project || !page) return
-                      guessPageSpeakers.mutate({ revision: project.revision, page: page.id })
+                      if (!agyOnline) {
+                        guessPageSpeakers.mutate({ revision: project.revision, page: page.id })
+                        return
+                      }
+                      setAgyPreparing(true)
+                      void triggerAgyPreparePage(page.id)
+                        .then((result) => {
+                          if (result.via === 'offline') {
+                            guessPageSpeakers.mutate({ revision: project.revision, page: page.id })
+                            return
+                          }
+                          if (!result.ok) {
+                            toast.add({
+                              type: 'warning',
+                              title:
+                                result.error ??
+                                t('inspector.agyPrepareFailed', 'AGY page preparation failed'),
+                            })
+                          }
+                        })
+                        .finally(() => setAgyPreparing(false))
                     }}
                   >
                     {t('inspector.autoDetectSpeakers', 'Auto-detect')}
@@ -1257,7 +1542,7 @@ function FontSizeField({
           <DropdownMenuTrigger
             disabled={disabled}
             aria-label={t('inspector.chooseFontSize')}
-            className='grid size-6 shrink-0 place-items-center border-l border-input text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground disabled:pointer-events-none disabled:opacity-40'
+            className='grid size-6 shrink-0 place-items-center border-l border-border/60 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground disabled:pointer-events-none disabled:opacity-40'
           >
             <ChevronDown className='size-3' />
           </DropdownMenuTrigger>
@@ -1288,7 +1573,7 @@ function FontSizeField({
 
 function EmptyInspector({ children }: { children: React.ReactNode }) {
   return (
-    <div className='px-4 py-8 text-center text-[10px] leading-4 text-muted-foreground'>
+    <div className='flex flex-1 items-center justify-center px-4 py-10 text-center text-[11px] leading-4 text-muted-foreground'>
       {children}
     </div>
   )

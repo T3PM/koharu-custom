@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Koharu AGY Director</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-surface: rgba(249, 246, 255, 0.78);
+      --bg-card: rgba(255, 255, 255, 0.62);
+      --bg-input: rgba(255, 255, 255, 0.80);
+      --bg-pill: rgba(240, 234, 252, 0.90);
+      --bg-track: rgba(235, 228, 250, 0.65);
+      --border-hairline: rgba(24, 20, 48, 0.10);
+      --border-strong: rgba(24, 20, 48, 0.18);
+      --text-primary: #1a162b;
+      --text-muted: #5d5674;
+      --accent: #7c5cff;
+      --accent-2: #e86b86;
+      --accent-soft: rgba(124, 92, 255, 0.14);
+      --danger: #d9384a;
+      --danger-soft: rgba(217, 56, 74, 0.14);
+      --ok: #169c5b;
+      --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+      --card-shadow: 0 2px 12px rgba(24, 16, 48, 0.06);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg-surface: rgba(22, 18, 38, 0.42);
+        --bg-card: rgba(255, 255, 255, 0.055);
+        --bg-input: rgba(255, 255, 255, 0.075);
+        --bg-pill: rgba(255, 255, 255, 0.085);
+        --bg-track: rgba(255, 255, 255, 0.05);
+        --border-hairline: rgba(255, 255, 255, 0.11);
+        --border-strong: rgba(255, 255, 255, 0.22);
+        --text-primary: #f4f1fc;
+        --text-muted: #bdb7d4;
+        --accent: #9b82ff;
+        --accent-2: #f07b89;
+        --accent-soft: rgba(155, 130, 255, 0.20);
+        --danger: #ff6b7d;
+        --danger-soft: rgba(255, 107, 125, 0.18);
+        --ok: #45d18c;
+        --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        --card-shadow: 0 2px 12px rgba(10, 6, 24, 0.14);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg-surface: rgba(22, 18, 38, 0.42);
+      --bg-card: rgba(255, 255, 255, 0.055);
+      --bg-input: rgba(255, 255, 255, 0.075);
+      --bg-pill: rgba(255, 255, 255, 0.085);
+      --bg-track: rgba(255, 255, 255, 0.05);
+      --border-hairline: rgba(255, 255, 255, 0.11);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --text-primary: #f4f1fc;
+      --text-muted: #bdb7d4;
+      --accent: #9b82ff;
+      --accent-2: #f07b89;
+      --accent-soft: rgba(155, 130, 255, 0.20);
+      --danger: #ff6b7d;
+      --danger-soft: rgba(255, 107, 125, 0.18);
+      --ok: #45d18c;
+      --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --card-shadow: 0 2px 12px rgba(10, 6, 24, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      line-height: 1.45;
+      overflow: hidden;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 14px;
+      gap: 12px;
+      background-color: var(--bg-surface);
+      background-image:
+        radial-gradient(80% 55% at 10% 0%, rgba(168, 85, 247, 0.14), transparent 70%),
+        radial-gradient(70% 50% at 95% 100%, rgba(240, 123, 137, 0.10), transparent 70%);
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .shell::-webkit-scrollbar { width: 6px; }
+    .shell::-webkit-scrollbar-track { background: transparent; }
+    .shell::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 11px 13px;
+      border-radius: 15px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--glass-rim), var(--card-shadow);
+      flex-shrink: 0;
+    }
+
+    .topbar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .context-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(69, 209, 140, 0.55);
+      flex-shrink: 0;
+    }
+    .dot.offline {
+      background: var(--danger);
+      box-shadow: 0 0 8px rgba(255, 107, 125, 0.55);
+    }
+
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 195px;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      padding: 4px;
+      border-radius: 13px;
+      background: var(--bg-track);
+      border: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      padding: 7px 4px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .tab-btn:hover {
+      color: var(--text-primary);
+    }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      border-color: rgba(155, 130, 255, 0.42);
+      box-shadow: var(--glass-rim);
+    }
+
+    .tab-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 15px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--glass-rim), var(--card-shadow);
+    }
+
+    .card-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      min-width: 0;
+    }
+    .row > * { flex: 1; min-width: 0; }
+
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .field-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .help-tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-pill);
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      text-transform: none;
+      letter-spacing: 0;
+      cursor: help;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .help-tip:hover,
+    .help-tip:focus-visible {
+      color: var(--text-primary);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      outline: none;
+    }
+    .help-tip::after {
+      content: attr(data-tip);
+      position: absolute;
+      bottom: calc(100% + 7px);
+      left: 50%;
+      transform: translateX(-50%);
+      width: 220px;
+      max-width: calc(100vw - 56px);
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(16, 13, 30, 0.96);
+      color: #f4f2ff;
+      border: 1px solid rgba(170, 148, 255, 0.35);
+      box-shadow: 0 8px 22px rgba(6, 4, 16, 0.45);
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.45;
+      white-space: normal;
+      text-align: left;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 120ms ease;
+      z-index: 999;
+    }
+    .help-tip.tip-left::after {
+      left: 0;
+      transform: none;
+    }
+    .help-tip.tip-right::after {
+      left: auto;
+      right: 0;
+      transform: none;
+    }
+    .help-tip.tip-down::after {
+      bottom: auto;
+      top: calc(100% + 7px);
+    }
+    .help-tip:hover::after,
+    .help-tip:focus-visible::after {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font: inherit;
+      outline: none;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    select option {
+      background: #1c1830;
+      color: #f4f1fc;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    textarea { resize: vertical; min-height: 60px; }
+
+    button.btn {
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-pill);
+      color: var(--text-primary);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: var(--glass-rim);
+      transition: border-color 140ms ease, transform 100ms ease, filter 140ms ease;
+    }
+    button.btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      filter: brightness(1.06);
+    }
+    button.btn:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.btn.primary {
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    button.btn.danger {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+    button.btn.sm { padding: 6px 10px; font-size: 11px; border-radius: 9px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .hidden { display: none !important; }
+
+    .log-box {
+      max-height: 155px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chat-msg {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .chat-msg.user { border-left: 3px solid var(--accent); }
+
+    .cast-item {
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      align-items: flex-start;
+    }
+
+    .portrait-wrap {
+      width: 56px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      align-items: center;
+    }
+    .portrait-img {
+      width: 56px;
+      height: 56px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .cast-fields {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .seam-preview-img {
+      width: 100%;
+      max-height: 200px;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: rgba(16, 12, 30, 0.35);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 8, 22, 0.56);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      z-index: 50;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--glass-rim);
+    }
+
+    .snippet-list {
+      max-height: 180px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .snippet-row {
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+    }
+    .muted { color: var(--text-muted); font-size: 11px; }
+    .card-desc {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: -4px;
+      line-height: 1.35;
+    }
+    .scope-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .scope-toggle {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg-track);
+      border: 1px solid var(--border-hairline);
+      gap: 3px;
+    }
+    .scope-btn {
+      padding: 5px 8px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .scope-btn.active {
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      border-color: rgba(155, 130, 255, 0.42);
+      box-shadow: var(--glass-rim);
+    }
+    .cta-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .cta-row .primary { flex: 1; }
+    button.btn.subtle {
+      background: transparent;
+      border-color: var(--border-hairline);
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .selected-banner {
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .selected-banner.has-selection {
+      border-color: rgba(155, 130, 255, 0.42);
+      color: var(--text-primary);
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chat-chip {
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-pill);
+      color: var(--text-muted);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+    .chat-chip:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .source-results-list {
+      max-height: 160px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .source-result-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .source-result-item:hover {
+      border-color: var(--border-strong);
+      background: var(--accent-soft);
+    }
+    .source-result-thumb {
+      width: 34px;
+      height: 46px;
+      border-radius: 6px;
+      object-fit: cover;
+      flex-shrink: 0;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-hairline);
+    }
+    .source-result-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .source-result-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .source-result-desc {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .source-chapter-list {
+      max-height: 210px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .source-chapter-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      cursor: pointer;
+      min-width: 0;
+    }
+    .source-chapter-item:hover {
+      border-color: var(--border-strong);
+    }
+    .source-chapter-item input[type="checkbox"] {
+      width: auto;
+      flex-shrink: 0;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .source-chapter-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 11.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .source-chapter-meta {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .source-status-ok { color: var(--ok); }
+    .source-status-error { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <div class="shell" id="app-shell">
+    <div class="topbar">
+      <div class="topbar-head">
+        <div class="status-group">
+          <span class="dot" id="bridge-dot"></span>
+          <strong id="bridge-status-text">Bridge Ready</strong>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn sm" id="refresh-all-btn" type="button">Sync</button>
+          <button class="btn sm" id="theme-toggle-btn" type="button">Theme</button>
+        </div>
+      </div>
+      <div class="context-badges">
+        <span class="badge" id="project-badge">No Project</span>
+        <span class="badge" id="page-badge">No Page</span>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="director" type="button">Director</button>
+      <button class="tab-btn" data-tab="cast" type="button">Cast</button>
+      <button class="tab-btn" data-tab="story" type="button">Story</button>
+      <button class="tab-btn" data-tab="proxy" type="button">Proxy</button>
+      <button class="tab-btn" data-tab="sources" type="button">Sources</button>
+    </div>
+
+    <!-- DIRECTOR TAB -->
+    <div id="tab-director" class="tab-pane">
+      <div class="card">
+        <div class="card-title"><span class="field-label">1. Auto Translate (AGY) <span class="help-tip tip-down" tabindex="0" data-tip="ให้ AGY ช่วยวิเคราะห์หน้ามังงะ แท็กชื่อคนพูด เลือกฟอนต์ตามอารมณ์ แล้วสั่ง Koharu แปลอัตโนมัติ">?</span></span></div>
+        <div class="card-desc">Tags speakers, picks fonts, and starts translation.</div>
+        <div class="row">
+          <label class="field"><span class="field-label">Model <span class="help-tip tip-left" tabindex="0" data-tip="โมเดล Gemini สำหรับดูภาพและแท็กคนพูด/ฟอนต์ (ไม่ใช่ตัวแปลข้อความ)">?</span></span>
+            <select id="agy-model-select">
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Thought Level <span class="help-tip tip-right" tabindex="0" data-tip="ระดับการคิดของโมเดลแท็กคนพูด (low = เร็วและประหยัด, high = แม่นยำกว่า)">?</span></span>
+            <select id="agy-thought-select">
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="xhigh">xhigh</option>
+            </select>
+          </label>
+        </div>
+        <label class="field"><span class="field-label">Translation Target <span class="help-tip tip-left" tabindex="0" data-tip="เลือกปลายทางตัวแปลข้อความ: Local -> Colab (ใช้เครื่องก่อน ถ้าปิดค่อยสลับไป Colab), Local Only, Colab Only หรือ Koharu Local (GGUF ในตัว)">?</span></span>
+          <select id="translate-route-select">
+            <option value="local-first">Local -&gt; Colab</option>
+            <option value="local-only">Local Only</option>
+            <option value="colab-only">Colab Only</option>
+            <option value="koharu-local">Koharu Local (GGUF)</option>
+          </select>
+        </label>
+        <label id="koharu-local-row" class="field hidden"><span class="field-label">Koharu Local Model (GGUF) <span class="help-tip" tabindex="0" data-tip="โมเดล GGUF ที่ดาวน์โหลดไว้ใน Koharu ใช้แปลได้ทันทีโดยไม่ต้องเปิด Ollama หรือ Colab">?</span></span>
+          <select id="koharu-local-model-select"></select>
+        </label>
+        <div id="proxy-offline-fallback-row" class="hidden" style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--danger-soft);border:1px solid var(--danger);">
+          <div class="muted" style="color:var(--text-primary);">No reachable LLM proxy upstream was detected.</div>
+          <button class="btn sm" id="switch-koharu-local-btn" type="button">Switch to Koharu Local (GGUF)</button>
+        </div>
+        <div class="scope-row">
+          <div class="scope-toggle" role="group" aria-label="Translation scope">
+            <button class="scope-btn" data-scope="page" type="button">This Page</button>
+            <button class="scope-btn active" data-scope="chapter" type="button">Whole Chapter</button>
+          </div>
+          <select id="director-scope-select" class="hidden" aria-label="Translation scope">
+            <option value="page">This Page</option>
+            <option value="chapter" selected>Whole Chapter</option>
+          </select>
+        </div>
+        <div class="cta-row">
+          <button class="btn primary" id="prepare-translate-btn" type="button">Prepare &amp; Translate</button>
+          <button class="btn subtle sm" id="prepare-tag-only-btn" type="button" title="Tag speakers and fonts without starting translation">Tag Only</button>
+        </div>
+        <div class="hidden" aria-hidden="true">
+          <button class="btn" id="prepare-page-btn" type="button">Prepare Page</button>
+          <button class="btn" id="prepare-chapter-btn" type="button">Prepare Chapter</button>
+        </div>
+        <div class="muted" id="director-progress-text">Idle</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="field-label">2. Cut-Off Bubbles &amp; Move Text <span class="help-tip tip-right" tabindex="0" data-tip="ต่อภาพขอบหน้าเพื่ออ่านบอลลูนที่ถูกตัดครึ่ง หรือย้ายกล่องข้อความข้ามหน้าก่อน/หน้าถัดไป">?</span></span></div>
+        <div class="card-desc">Reads text cut in half at page edges, or drag a text box onto the prev/next preview.</div>
+        <div class="grid-2">
+          <button class="btn sm" id="fix-seam-btn" type="button">Fix Cut-Off Seam</button>
+          <button class="btn sm" id="scan-seams-btn" type="button">Scan Chapter</button>
+        </div>
+        <div id="selected-layer-banner" class="selected-banner">No text box selected — click one on the page or pick below</div>
+        <div class="row">
+          <select id="move-layer-select" aria-label="Text layer to move">
+            <option value="">-- Fallback: pick text box --</option>
+          </select>
+        </div>
+        <div class="grid-2">
+          <button class="btn sm" id="move-prev-btn" type="button">&uarr; Move to Prev</button>
+          <button class="btn sm" id="move-next-btn" type="button">&darr; Move to Next</button>
+        </div>
+        <div id="seam-preview-card" class="hidden" style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <img id="seam-preview-img" class="seam-preview-img" alt="Seam stitch preview" />
+          <div id="seam-repairs-list" class="snippet-list"></div>
+          <button class="btn primary sm" id="apply-seam-btn" type="button">Apply Seam Repairs</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="field-label">3. Batch Edit Chat <span class="help-tip" tabindex="0" data-tip="พิมพ์คำสั่งภาษาธรรมชาติให้ AGY แก้ข้อความ ฟอนต์ หรือขนาดตัวอักษรทั้งหน้าในครั้งเดียว">?</span></span></div>
+        <div id="chat-log" class="log-box"></div>
+        <div class="chip-row" aria-label="Quick edit presets">
+          <button class="chat-chip" type="button" data-prompt="Fix stray OCR punctuation and line breaks on this page">Fix OCR</button>
+          <button class="chat-chip" type="button" data-prompt="Set all shout bubbles to 28pt bold">Bigger Shout</button>
+          <button class="chat-chip" type="button" data-prompt="Match fonts and styles to each speaker's cast profile">Match Fonts</button>
+        </div>
+        <div class="row">
+          <textarea id="command-input" placeholder="e.g. Set all shout bubbles to 28pt bold, fix stray / OCR"></textarea>
+        </div>
+        <button class="btn primary sm" id="send-command-btn" type="button">Apply</button>
+      </div>
+    </div>
+
+    <!-- CAST TAB -->
+    <div id="tab-cast" class="tab-pane hidden">
+      <div class="card">
+        <div class="card-title">
+          <span class="field-label">Series Cast <span class="help-tip tip-left" tabindex="0" data-tip="รายชื่อตัวละครในเรื่องพร้อมสรรพนามและสไตล์การพูด ที่ AGY เก็บไว้ใช้คุมคำแปลให้สม่ำเสมอ">?</span></span>
+          <button class="btn sm" id="reload-series-btn" type="button">Reload</button>
+        </div>
+        <div id="cast-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- STORY TAB -->
+    <div id="tab-story" class="tab-pane hidden">
+      <div class="card">
+        <div class="card-title"><span class="field-label">Story Log <span class="help-tip tip-left" tabindex="0" data-tip="สรุปเนื้อเรื่องและเหตุการณ์ล่าสุดที่ Proxy จะส่งไปเป็นบริบทให้ตัวแปลเข้าใจความต่อเนื่อง">?</span></span></div>
+        <label class="field">Rolling Synopsis
+          <textarea id="story-synopsis-input" placeholder="Overall series plot summary..."></textarea>
+        </label>
+        <button class="btn primary sm" id="save-story-btn" type="button">Save Story Log</button>
+        <div class="card-title" style="margin-top:4px;"><span>Recent Beats</span></div>
+        <div id="story-beats-list" class="snippet-list"></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Recent Translated Thai Lines</span></div>
+        <div id="recent-lines-list" class="snippet-list"></div>
+      </div>
+    </div>
+
+    <!-- PROXY TAB -->
+    <div id="tab-proxy" class="tab-pane hidden">
+      <div class="card">
+        <div class="card-title"><span class="field-label">Translation Proxy &amp; Upstreams <span class="help-tip tip-right tip-down" tabindex="0" data-tip="ตัวกลางคั่นระหว่างปุ่ม Run ของ Koharu กับโมเดลแปล เพื่อฉีดความจำซีรีส์และสลับ Local/Colab อัตโนมัติ">?</span></span></div>
+        <label class="field"><span class="field-label">Route Mode <span class="help-tip tip-left" tabindex="0" data-tip="Local -> Colab: ยิงเครื่องก่อน ถ้าไม่ติดสลับไป Colab | Local Only: ใช้เฉพาะเครื่อง | Colab Only: ใช้เฉพาะ Colab | Koharu Local: ใช้ GGUF ในตัว Koharu">?</span></span>
+          <select id="proxy-route-select">
+            <option value="local-first">Local -&gt; Colab</option>
+            <option value="local-only">Local Only</option>
+            <option value="colab-only">Colab Only</option>
+            <option value="koharu-local">Koharu Local (GGUF)</option>
+          </select>
+        </label>
+        <div id="proxy-koharu-local-summary" class="muted hidden"></div>
+        <div id="proxy-upstream-fields" style="display:flex;flex-direction:column;gap:10px;">
+        <label class="field"><span class="field-label">Local OpenAI Base URL <span class="help-tip" tabindex="0" data-tip="ที่อยู่ API ของเซิร์ฟเวอร์ Local LLM บนเครื่อง เช่น Ollama (11434/v1) หรือ LM Studio (1234/v1)">?</span></span>
+          <input id="local-url-input" type="url" placeholder="http://127.0.0.1:11434/v1" />
+        </label>
+        <div class="row">
+          <button class="btn sm" id="preset-ollama-btn" type="button">Ollama 11434</button>
+          <button class="btn sm" id="preset-lmstudio-btn" type="button">LM Studio 1234</button>
+        </div>
+        <label class="field"><span class="field-label">Local Model Alias <span class="help-tip tip-left" tabindex="0" data-tip="ชื่อโมเดลใน Ollama/LM Studio ที่จะใช้แปล กด Detect เพื่อดึงรายชื่อโมเดลที่เปิดอยู่ได้อัตโนมัติ (ปล่อยว่างจะเลือกตัวแรกที่พบ)">?</span></span>
+          <div class="row">
+            <input id="local-model-input" type="text" list="local-model-datalist" placeholder="qwen2.5:14b" />
+            <button class="btn sm" id="detect-local-btn" type="button" style="flex:0 0 auto;">Detect</button>
+          </div>
+          <datalist id="local-model-datalist"></datalist>
+          <div id="local-model-chips" class="chip-row hidden" aria-label="Detected local models"></div>
+          <div id="local-detect-hint" class="muted hidden"></div>
+        </label>
+        <label class="field"><span class="field-label">Colab Tunnel Base URL <span class="help-tip" tabindex="0" data-tip="ลิงก์ https://...trycloudflare.com/v1 จาก Google Colab ใช้เป็นตัวสำรองหรือเมื่อเลือก Colab Only">?</span></span>
+          <input id="colab-url-input" type="url" placeholder="https://xxxx.trycloudflare.com/v1" />
+        </label>
+        <label class="field"><span class="field-label">Colab Model Alias <span class="help-tip tip-left" tabindex="0" data-tip="ชื่อโมเดลที่ส่งให้ฝั่ง Colab (ค่าเริ่มต้น koharu-translator) Proxy จะแปลงชื่อโมเดลให้ตรงฝั่งอัตโนมัติ">?</span></span>
+          <input id="colab-model-input" type="text" placeholder="Optional Colab model alias" />
+        </label>
+        <label class="field"><span class="field-label">Modelfile System Directive <span class="help-tip" tabindex="0" data-tip="คำสั่งระบบเสริมที่ Proxy จะแทรกให้ก่อนแปลทุกครั้ง เช่น กฎแปลภาษาไทยหรือคงคำหยาบ 18+ (ไม่จำเป็นต้องใส่ถ้าตั้งใน Koharu แล้ว)">?</span></span>
+          <textarea id="colab-directive-input" placeholder="Preserve uncensored Thai translation rules..."></textarea>
+        </label>
+        </div>
+        <div class="row">
+          <button class="btn primary sm" id="save-config-btn" type="button">Save Bridge Config</button>
+          <button class="btn sm" id="wire-koharu-btn" type="button" title="เชื่อม OpenAI-compatible ของ Koharu มาที่ http://127.0.0.1:17420/v1 เพื่อให้ปุ่ม Run ใช้ Proxy">Wire Koharu &rarr; Bridge</button>
+        </div>
+        <div class="muted" id="proxy-upstream-status">Upstream status: checking...</div>
+        <div class="muted" id="proxy-status-text">OpenAI-compatible target: http://127.0.0.1:17420/v1</div>
+      </div>
+    </div>
+
+    <!-- SOURCES TAB -->
+    <div id="tab-sources" class="tab-pane hidden">
+      <div class="card">
+        <div class="card-title"><span class="field-label">1. Source URL or Search <span class="help-tip tip-down" tabindex="0" data-tip="วางลิงก์เรื่องหรือตอนจาก MangaDex / Webtoon / เว็บมังงะ หรือพิมพ์ชื่อเรื่องเพื่อดาวน์โหลดเข้า Koharu">?</span></span></div>
+        <div class="card-desc">Paste a MangaDex, Webtoon, or Manhwa URL, or search MangaDex by title (วางลิงก์หรือค้นหาชื่อเรื่อง).</div>
+        <label class="field">URL or Keyword (ลิงก์หรือคำค้นหา)
+          <input id="source-url-or-query" type="text" placeholder="https://mangadex.org/title/... or series name" />
+        </label>
+        <div class="row">
+          <label class="field">Language (ภาษา)
+            <select id="source-lang-select">
+              <option value="all">All</option>
+              <option value="th">th (ไทย)</option>
+              <option value="en">en (English)</option>
+              <option value="ja">ja (日本語)</option>
+              <option value="ko">ko (한국어)</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <button class="btn sm" id="source-search-btn" type="button">Search</button>
+          <button class="btn primary sm" id="source-inspect-btn" type="button">Load URL</button>
+        </div>
+      </div>
+
+      <div id="source-results-card" class="card">
+        <div class="card-title">
+          <span id="source-series-title">2. Results &amp; Chapters</span>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn sm" id="source-select-all-btn" type="button">Select All</button>
+            <button class="btn subtle sm" id="source-clear-btn" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="source-search-results" class="source-results-list hidden"></div>
+        <div id="source-chapter-list" class="source-chapter-list">
+          <div class="muted">Search MangaDex or load a URL to list chapters (ค้นหาหรือโหลดลิงก์เพื่อแสดงตอน).</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>3. Download &amp; Import</span></div>
+        <label class="field">Project Name (ชื่อโปรเจกต์)
+          <input id="source-project-name" type="text" placeholder="Auto-filled from series title" />
+        </label>
+        <button class="btn primary" id="source-download-import-btn" type="button">Download &amp; Import</button>
+        <div class="muted" id="source-status-text">Ready — paste a link or search MangaDex (พร้อมใช้งาน)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DELETE CONFIRMATION MODAL -->
+  <div id="delete-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <strong style="color:var(--danger);">Confirm Layer Deletion</strong>
+      <div class="muted">AGY proposed removing the following layers:</div>
+      <div id="delete-modal-list" class="snippet-list"></div>
+      <div class="row">
+        <button class="btn sm" id="delete-cancel-btn" type="button">Cancel</button>
+        <button class="btn danger sm" id="delete-confirm-btn" type="button">Delete Layers</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MERGE CHARACTER MODAL -->
+  <div id="merge-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <strong>Merge Character Placeholder</strong>
+      <div class="muted" id="merge-source-label"></div>
+      <label class="field">Merge into existing character
+        <select id="merge-target-select"></select>
+      </label>
+      <label class="field">Or rename display name
+        <input id="merge-display-name-input" type="text" placeholder="Thai display name" />
+      </label>
+      <label class="field">Source name
+        <input id="merge-source-name-input" type="text" placeholder="Original Japanese/Korean name" />
+      </label>
+      <div class="row">
+        <button class="btn sm" id="merge-cancel-btn" type="button">Cancel</button>
+        <button class="btn primary sm" id="merge-confirm-btn" type="button">Merge</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/panel.js"></script>
+</body>
+</html>

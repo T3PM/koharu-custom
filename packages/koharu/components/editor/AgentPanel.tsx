@@ -1,12 +1,20 @@
 'use client'
 
 import { Channel } from '@tauri-apps/api/core'
-import { Bot, CircleStop, LogOut, Send, Sparkles } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Bot, CircleStop, LogOut, RefreshCw, Send, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import {
+  checkAgyBridgeHealth,
+  createKoharuHostRelayHandler,
+  DEFAULT_AGY_BRIDGE_ORIGIN,
+  publishActiveProjectContext,
+  registerAgyPanelWindow,
+} from '@/lib/agy-host-relay'
 import { call } from '@/lib/backend'
-import { pageKey, pagesKey, projectKey, refresh } from '@/lib/queries'
+import { pageKey, pagesKey, projectKey, refresh, usePage, useProject } from '@/lib/queries'
+import { useKoharuStore } from '@/lib/store'
 import {
   commands,
   type AgentStatus,
@@ -35,8 +43,17 @@ interface ConversationMessage {
   error?: boolean
 }
 
+type AgentPanelMode = 'agy' | 'codex'
+type BridgeState = 'checking' | 'online' | 'offline'
+
 export function AgentPanel() {
   const { t } = useTranslation()
+  const [mode, setMode] = useState<AgentPanelMode>('agy')
+  const [bridgeState, setBridgeState] = useState<BridgeState>('checking')
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const project = useProject().data
+  const page = usePage().data
+  const selectedLayers = useKoharuStore((state) => state.selectedLayers)
   const [status, setStatus] = useState<AgentStatus | null>(null)
   const [loginEvent, setLoginEvent] = useState<LoginEvent | null>(null)
   const [loggingIn, setLoggingIn] = useState(false)
@@ -45,11 +62,54 @@ export function AgentPanel() {
   const [running, setRunning] = useState<RunId | null>(null)
   const [activity, setActivity] = useState<string | null>(null)
 
+  const refreshBridgeHealth = useCallback(async () => {
+    setBridgeState('checking')
+    const health = await checkAgyBridgeHealth(DEFAULT_AGY_BRIDGE_ORIGIN)
+    setBridgeState(health.ok ? 'online' : 'offline')
+  }, [])
+
+  useEffect(() => {
+    void refreshBridgeHealth()
+  }, [refreshBridgeHealth])
+
   useEffect(() => {
     void call(commands.getAgentStatus)
       .then(setStatus)
       .catch(() => undefined)
   }, [])
+
+  useEffect(() => {
+    if (mode !== 'agy' || bridgeState !== 'online') {
+      registerAgyPanelWindow(null)
+      return
+    }
+    const handler = createKoharuHostRelayHandler({
+      allowedOrigin: DEFAULT_AGY_BRIDGE_ORIGIN,
+      getTargetWindow: () => iframeRef.current?.contentWindow ?? null,
+    })
+    const listener = (event: MessageEvent) => {
+      void handler(event)
+    }
+    window.addEventListener('message', listener)
+    registerAgyPanelWindow(iframeRef.current?.contentWindow ?? null, DEFAULT_AGY_BRIDGE_ORIGIN)
+    void publishActiveProjectContext(DEFAULT_AGY_BRIDGE_ORIGIN)
+    return () => {
+      window.removeEventListener('message', listener)
+      registerAgyPanelWindow(null)
+    }
+  }, [mode, bridgeState])
+
+  useEffect(() => {
+    if (mode === 'agy' && bridgeState === 'online') {
+      void publishActiveProjectContext(DEFAULT_AGY_BRIDGE_ORIGIN)
+      try {
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'koharu-agy:selection', layerIds: selectedLayers },
+          DEFAULT_AGY_BRIDGE_ORIGIN,
+        )
+      } catch {}
+    }
+  }, [mode, bridgeState, project?.name, project?.revision, page?.id, selectedLayers])
 
   const selectedModel = useMemo(
     () =>
@@ -57,10 +117,108 @@ export function AgentPanel() {
     [status],
   )
 
+  const modeSwitcher = (
+    <div className='flex shrink-0 items-center gap-1 border-b border-border/80 px-2 py-1.5'>
+      <Button
+        type='button'
+        size='xs'
+        variant={mode === 'agy' ? 'secondary' : 'ghost'}
+        data-testid='agent-mode-agy'
+        aria-pressed={mode === 'agy'}
+        className='h-6 flex-1 gap-1 text-[10px]'
+        onClick={() => setMode('agy')}
+      >
+        <Sparkles className='size-3' />
+        {t('agent.modeAgy', 'AGY Director')}
+      </Button>
+      <Button
+        type='button'
+        size='xs'
+        variant={mode === 'codex' ? 'secondary' : 'ghost'}
+        data-testid='agent-mode-codex'
+        aria-pressed={mode === 'codex'}
+        className='h-6 flex-1 gap-1 text-[10px]'
+        onClick={() => setMode('codex')}
+      >
+        <Bot className='size-3' />
+        {t('agent.modeCodex', 'Codex')}
+      </Button>
+    </div>
+  )
+
+  if (mode === 'agy') {
+    return (
+      <div className='flex min-h-0 flex-1 flex-col'>
+        {modeSwitcher}
+        {bridgeState === 'online' ? (
+          <iframe
+            ref={iframeRef}
+            src={`${DEFAULT_AGY_BRIDGE_ORIGIN}/panel`}
+            title={t('agent.agyDirectorTitle', 'AGY Director')}
+            className='min-h-0 w-full flex-1 border-0 bg-transparent'
+            onLoad={() => {
+              const targetWin = iframeRef.current?.contentWindow ?? null
+              registerAgyPanelWindow(targetWin, DEFAULT_AGY_BRIDGE_ORIGIN)
+              try {
+                targetWin?.postMessage({ type: 'koharu-agy:host-hello' }, DEFAULT_AGY_BRIDGE_ORIGIN)
+                targetWin?.postMessage(
+                  { type: 'koharu-agy:selection', layerIds: selectedLayers },
+                  DEFAULT_AGY_BRIDGE_ORIGIN,
+                )
+              } catch {}
+              void publishActiveProjectContext(DEFAULT_AGY_BRIDGE_ORIGIN)
+            }}
+          />
+        ) : bridgeState === 'checking' ? (
+          <div className='grid min-h-0 flex-1 place-items-center p-6 text-[11px] text-muted-foreground'>
+            {t('agent.agyChecking', 'Checking AGY Bridge...')}
+          </div>
+        ) : (
+          <div className='flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center'>
+            <div className='grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary'>
+              <Sparkles className='size-5' />
+            </div>
+            <h3 className='mt-4 text-sm font-semibold'>
+              {t('agent.agyOfflineTitle', 'AGY Bridge offline')}
+            </h3>
+            <p className='mt-1 max-w-64 text-[11px] leading-5 text-muted-foreground'>
+              {t(
+                'agent.agyOfflineDescription',
+                'Start the local AGY Bridge (scripts/start-koharu-agy.bat or node scripts/agy-bridge/server.mjs) at http://127.0.0.1:17420, then retry.',
+              )}
+            </p>
+            <div className='mt-4 flex w-full max-w-64 gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                className='flex-1 gap-1.5'
+                onClick={() => void refreshBridgeHealth()}
+              >
+                <RefreshCw className='size-3.5' />
+                {t('agent.agyRetry', 'Retry')}
+              </Button>
+              <Button
+                type='button'
+                data-testid='agent-switch-codex'
+                className='flex-1'
+                onClick={() => setMode('codex')}
+              >
+                {t('agent.agySwitchToCodex', 'Switch to Codex')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   if (!status) {
     return (
-      <div className='grid min-h-0 flex-1 place-items-center p-6 text-[11px] text-muted-foreground'>
-        {t('agent.loading')}
+      <div className='flex min-h-0 flex-1 flex-col'>
+        {modeSwitcher}
+        <div className='grid min-h-0 flex-1 place-items-center p-6 text-[11px] text-muted-foreground'>
+          {t('agent.loading')}
+        </div>
       </div>
     )
   }
@@ -68,34 +226,38 @@ export function AgentPanel() {
   if (!status.account) {
     const code = loginEvent?.type === 'device_code' ? loginEvent.user_code : null
     return (
-      <div className='flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center'>
-        <div className='grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary'>
-          <Sparkles className='size-5' />
-        </div>
-        <h3 className='mt-4 text-sm font-semibold'>{t('agent.signInTitle')}</h3>
-        <p className='mt-1 max-w-64 text-[11px] leading-5 text-muted-foreground'>
-          {t('agent.signInDescription')}
-        </p>
-        {code ? (
-          <div className='mt-4 w-full max-w-64 rounded-xl border bg-muted/40 p-3'>
-            <p className='text-[10px] text-muted-foreground'>{t('agent.deviceCode')}</p>
-            <p className='mt-1 font-mono text-lg font-semibold tracking-[0.18em] select-text'>
-              {code}
-            </p>
-            <p className='mt-1 text-[10px] leading-4 text-muted-foreground'>
-              {t('agent.deviceCodeHint')}
-            </p>
+      <div className='flex min-h-0 flex-1 flex-col'>
+        {modeSwitcher}
+        <div className='flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center'>
+          <div className='grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary'>
+            <Sparkles className='size-5' />
           </div>
-        ) : null}
-        <Button className='mt-4 w-full max-w-64' disabled={loggingIn} onClick={() => void login()}>
-          {loggingIn ? t('agent.signingIn') : t('agent.signIn')}
-        </Button>
+          <h3 className='mt-4 text-sm font-semibold'>{t('agent.signInTitle')}</h3>
+          <p className='mt-1 max-w-64 text-[11px] leading-5 text-muted-foreground'>
+            {t('agent.signInDescription')}
+          </p>
+          {code ? (
+            <div className='mt-4 w-full max-w-64 rounded-xl border bg-muted/40 p-3'>
+              <p className='text-[10px] text-muted-foreground'>{t('agent.deviceCode')}</p>
+              <p className='mt-1 font-mono text-lg font-semibold tracking-[0.18em] select-text'>
+                {code}
+              </p>
+              <p className='mt-1 text-[10px] leading-4 text-muted-foreground'>
+                {t('agent.deviceCodeHint')}
+              </p>
+            </div>
+          ) : null}
+          <Button className='mt-4 w-full max-w-64' disabled={loggingIn} onClick={() => void login()}>
+            {loggingIn ? t('agent.signingIn') : t('agent.signIn')}
+          </Button>
+        </div>
       </div>
     )
   }
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
+      {modeSwitcher}
       <div className='grid shrink-0 gap-2 border-b px-3 py-2.5'>
         <div className='flex min-w-0 items-center gap-2'>
           <div className='min-w-0 flex-1'>

@@ -1,19 +1,24 @@
 'use client'
 
 import { useMutationState } from '@tanstack/react-query'
-import { CircleAlert, Download, LoaderCircle, Square, X } from 'lucide-react'
+import { CircleAlert, Download, LoaderCircle, Pause, Play, RotateCcw, SkipForward, Square, X } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { call } from '@/lib/backend'
+import { pipelineOrchestrator } from '@/lib/pipeline/orchestrator'
 import { usePages } from '@/lib/queries'
-import { useKoharuStore } from '@/lib/store'
+import { useKoharuStore, type AutomationQueueItem } from '@/lib/store'
 import { commands, type Download as DownloadState, type Job } from '@koharu/bridge/protocol'
+import { Badge } from '@koharu/ui/components/badge'
 import { Button } from '@koharu/ui/components/button'
 
 export function ActivityCenter() {
   const { t } = useTranslation()
   const jobs = useKoharuStore((state) => state.jobs)
   const downloads = useKoharuStore((state) => state.downloads)
+  const automationQueue = useKoharuStore((state) => state.automationQueue)
+  const automationPaused = useKoharuStore((state) => state.automationPaused)
   const activities = useMutationState({
     filters: { status: 'pending' },
     select: (mutation) => ({
@@ -31,13 +36,26 @@ export function ActivityCenter() {
   )
   const failedDownloads = Object.values(downloads).filter((download) => download.state === 'failed')
   const visibleDownloads = [...runningDownloads, ...failedDownloads]
-  if (activities.length === 0 && visibleJobs.length === 0 && visibleDownloads.length === 0)
+  if (
+    activities.length === 0 &&
+    visibleJobs.length === 0 &&
+    visibleDownloads.length === 0 &&
+    automationQueue.length === 0
+  )
     return null
+
+  const hasTerminalAutomation = automationQueue.some(
+    (item) =>
+      item.status === 'completed' ||
+      item.status === 'skipped' ||
+      item.status === 'failed' ||
+      item.status === 'cancelled',
+  )
 
   return (
     <aside
       aria-label={t('activity.title')}
-      className='absolute right-3 bottom-9 z-30 flex w-72 max-w-[calc(100%-1.5rem)] flex-col rounded-2xl border border-border/50 bg-popover shadow-md'
+      className='absolute right-3 bottom-9 z-30 flex max-h-[min(22rem,calc(100%-3.5rem))] w-72 max-w-[calc(100%-1.5rem)] flex-col overflow-y-auto rounded-2xl border border-border/50 bg-popover shadow-md'
     >
       <div className='border-b px-3 py-2'>
         <span className='text-[10px] font-semibold tracking-[0.1em] uppercase'>
@@ -68,6 +86,50 @@ export function ActivityCenter() {
       {visibleJobs.map((job) => (
         <JobItem key={job.id} job={job} />
       ))}
+      {automationQueue.length > 0 ? (
+        <div className='border-t border-border/60'>
+          <div className='flex items-center justify-between gap-2 px-3 py-1.5'>
+            <div className='flex min-w-0 items-center gap-1.5'>
+              <span className='text-[9px] font-semibold tracking-wider text-muted-foreground uppercase'>
+                {t('activity.automationQueue', 'Automation Queue')}
+              </span>
+              {automationPaused ? (
+                <Badge variant='secondary' className='h-4 px-1.5 text-[8px] uppercase'>
+                  {t('activity.paused', 'Paused')}
+                </Badge>
+              ) : null}
+            </div>
+            <div className='flex items-center gap-1'>
+              <Button
+                size='icon-xs'
+                variant='ghost'
+                aria-label={
+                  automationPaused
+                    ? t('activity.resumeQueue', 'Resume queue')
+                    : t('activity.pauseQueue', 'Pause queue')
+                }
+                onClick={() =>
+                  automationPaused ? pipelineOrchestrator.resume() : pipelineOrchestrator.pause()
+                }
+              >
+                {automationPaused ? <Play className='size-2.5' /> : <Pause className='size-2.5' />}
+              </Button>
+              <Button
+                size='xs'
+                variant='ghost'
+                className='h-5 px-1.5 text-[9px]'
+                disabled={!hasTerminalAutomation}
+                onClick={() => pipelineOrchestrator.clearFinished()}
+              >
+                {t('activity.clearFinished', 'Clear')}
+              </Button>
+            </div>
+          </div>
+          {automationQueue.map((item) => (
+            <AutomationItem key={item.id} item={item} />
+          ))}
+        </div>
+      ) : null}
     </aside>
   )
 }
@@ -104,6 +166,7 @@ function DownloadGroup({ downloads }: { downloads: DownloadState[] }) {
 function JobItem({ job }: { job: Job }) {
   const { t } = useTranslation()
   const dismiss = useKoharuStore((state) => state.dismissJob)
+  const [stopping, setStopping] = useState(false)
   // The pipeline reports which page it is on; the rail has already loaded the
   // labels, so this resolves from cache rather than fetching.
   const pages = usePages(job.page !== null).data
@@ -141,10 +204,18 @@ function JobItem({ job }: { job: Job }) {
           size='icon-xs'
           variant='ghost'
           className='-mt-1'
+          disabled={stopping}
           aria-label={t('activity.stop')}
-          onClick={() => void call(commands.stopJob, job.id).catch(() => undefined)}
+          onClick={() => {
+            setStopping(true)
+            void call(commands.stopJob, job.id).catch(() => setStopping(false))
+          }}
         >
-          <Square className='size-2.5 fill-current' />
+          {stopping ? (
+            <LoaderCircle className='size-2.5 animate-spin motion-reduce:animate-none' />
+          ) : (
+            <Square className='size-2.5 fill-current' />
+          )}
         </Button>
         {pageLabel ? (
           <p className='col-start-2 col-end-4 mt-0.5 truncate text-[10px] text-muted-foreground'>
@@ -225,6 +296,110 @@ function Progress({ value }: { value: number | null }) {
         className={`h-full rounded-full bg-primary ${value === null ? 'w-1/2' : ''}`}
         style={value === null ? undefined : { width: `${value}%` }}
       />
+    </div>
+  )
+}
+
+function AutomationItem({ item }: { item: AutomationQueueItem }) {
+  const { t } = useTranslation()
+  const removeItem = useKoharuStore((state) => state.removeAutomationItem)
+  const [stopping, setStopping] = useState(false)
+  const isTerminal =
+    item.status === 'completed' ||
+    item.status === 'skipped' ||
+    item.status === 'failed' ||
+    item.status === 'cancelled'
+  const percent = progress(item.progress.current, item.progress.total)
+  const statusLabels: Record<AutomationQueueItem['status'], string> = {
+    queued: t('activity.status.queued', 'Queued'),
+    'detect-ocr-inpaint': t('activity.status.detectOcrInpaint', 'Detect & Inpaint'),
+    speakers: t('activity.status.speakers', 'Detecting Speakers'),
+    translate: t('activity.status.translate', 'Translating'),
+    autofit: t('activity.status.autofit', 'Auto-Fitting'),
+    'qa-lint': t('activity.status.qaLint', 'QA Check'),
+    paused: t('activity.paused', 'Paused'),
+    completed: t('activity.status.completed', 'Completed'),
+    failed: t('activity.status.failed', 'Failed'),
+    skipped: t('activity.status.skipped', 'Skipped'),
+    cancelled: t('activity.status.cancelled', 'Cancelled'),
+  }
+
+  return (
+    <div className='border-t border-border/40 px-3 py-2 text-[11px]'>
+      <div className='flex items-center justify-between gap-2'>
+        <span className='min-w-0 flex-1 truncate font-medium'>{item.chapterName}</span>
+        <span className='shrink-0 text-[9px] text-muted-foreground uppercase'>
+          {stopping && !isTerminal
+            ? t('activity.status.cancelling', 'Stopping…')
+            : statusLabels[item.status]}
+        </span>
+      </div>
+      {item.error ? (
+        <p title={item.error} className='mt-0.5 truncate text-[10px] text-destructive'>
+          {item.error}
+        </p>
+      ) : null}
+      {item.qaIssueCount !== null ? (
+        <p className='mt-0.5 text-[9px] text-muted-foreground'>
+          {t('activity.qaIssuesBadge', {
+            count: item.qaIssueCount,
+            defaultValue: 'QA: {{count}} issues',
+          })}
+        </p>
+      ) : null}
+      <div className='mt-1.5 flex items-center gap-1'>
+        {!isTerminal ? (
+          <>
+            <Button
+              size='icon-xs'
+              variant='ghost'
+              disabled={stopping}
+              aria-label={t('activity.skip', 'Skip')}
+              onClick={() => pipelineOrchestrator.skip(item.id)}
+            >
+              <SkipForward className='size-2.5' />
+            </Button>
+            <Button
+              size='icon-xs'
+              variant='ghost'
+              disabled={stopping}
+              aria-label={t('activity.stop')}
+              onClick={() => {
+                setStopping(true)
+                void pipelineOrchestrator.cancel(item.id).finally(() => setStopping(false))
+              }}
+            >
+              {stopping ? (
+                <LoaderCircle className='size-2.5 animate-spin motion-reduce:animate-none' />
+              ) : (
+                <Square className='size-2.5 fill-current' />
+              )}
+            </Button>
+          </>
+        ) : (
+          <>
+            {(item.status === 'failed' || item.status === 'cancelled' || item.status === 'skipped') && (
+              <Button
+                size='icon-xs'
+                variant='ghost'
+                aria-label={t('activity.retry', 'Retry')}
+                onClick={() => pipelineOrchestrator.retry(item.id)}
+              >
+                <RotateCcw className='size-2.5' />
+              </Button>
+            )}
+            <Button
+              size='icon-xs'
+              variant='ghost'
+              aria-label={t('activity.dismiss')}
+              onClick={() => removeItem(item.id)}
+            >
+              <X className='size-2.5' />
+            </Button>
+          </>
+        )}
+      </div>
+      {!isTerminal ? <Progress value={percent} /> : null}
     </div>
   )
 }

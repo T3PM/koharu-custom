@@ -1,8 +1,9 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual'
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   Download,
@@ -10,6 +11,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Globe,
   Languages,
   LoaderCircle,
   MoreHorizontal,
@@ -32,9 +34,30 @@ import {
 } from '@/components/editor/InferenceControl'
 import { ResourceMonitor } from '@/components/editor/ResourceMonitor'
 import { ProjectTrashDialog } from '@/components/editor/ProjectTrashDialog'
+import { triggerAgyPrepareChapter } from '@/lib/agy-host-relay'
 import { call, refreshTranslationModels, reportError, savePreferences } from '@/lib/backend'
-import { executeTranslation, loadTranslationSettings } from '@/lib/translation'
 import {
+  buildVisualLayerSignature,
+  loadPreparedPageComposite,
+  toUint8Array,
+} from '@/lib/page-composite'
+import {
+  buildChapterMemoryDigest,
+  loadTranslationSettings,
+  modelKey,
+} from '@/lib/translation'
+import { translatePageWithEngine } from '@/lib/translation-batch'
+import { getPreviousChapterDigest, saveChapterDigest } from '@/lib/series-memory'
+import { computeChapterAutoFitUpdates, pipelineOrchestrator } from '@/lib/pipeline/orchestrator'
+import {
+  checkWatchlistUpdates,
+  detectImageMimeType,
+  getDefaultWatchlistStore,
+  syncWatchlistEntry,
+  type WatchlistEntry,
+} from '@/lib/sources'
+import {
+  glossaryKey,
   pageKey,
   pagesKey,
   preparedPageKey,
@@ -48,7 +71,6 @@ import {
   useProject,
 } from '@/lib/queries'
 import { pipelineStages, receivePreferences, useKoharuStore } from '@/lib/store'
-import { modelKey } from '@/lib/translation'
 import { prefetchCanvasPages, showCanvasPage } from '@koharu/bridge/canvas'
 import {
   commands,
@@ -83,6 +105,7 @@ import {
 import { Input } from '@koharu/ui/components/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@koharu/ui/components/popover'
 import { ScrollArea } from '@koharu/ui/components/scroll-area'
+import { toast } from '@koharu/ui/components/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@koharu/ui/components/tooltip'
 import { cn } from '@koharu/ui/lib/utils'
 
@@ -102,6 +125,7 @@ export function PageRail() {
   const selectPages = useKoharuStore((state) => state.selectPages)
   const selectLayers = useKoharuStore((state) => state.selectLayers)
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
+  const setAddSourceOpen = useKoharuStore((state) => state.setAddSourceOpen)
   const { importPages, importing } = useImportPages()
   const anchor = useRef<number | null>(null)
   const selectionRequest = useRef(0)
@@ -129,12 +153,13 @@ export function PageRail() {
   })
 
   useEffect(() => {
-    if (!foldersStorageKey || typeof window === 'undefined') return
+    if (!foldersStorageKey || typeof window === 'undefined') {
+      setCustomFolders([])
+      return
+    }
     try {
       const stored = window.localStorage.getItem(foldersStorageKey)
-      if (stored) {
-        setCustomFolders(JSON.parse(stored))
-      }
+      setCustomFolders(stored ? JSON.parse(stored) : [])
     } catch (error) {
       reportError(error)
     }
@@ -172,6 +197,8 @@ export function PageRail() {
     }
   }
 
+  const railRef = useRef<HTMLElement>(null)
+
   const handleDeleteSelectedPages = useCallback(async () => {
     if (selected.length === 0) return
     const ids = [...selected]
@@ -192,7 +219,13 @@ export function PageRail() {
         ) {
           return
         }
-        if (selected.length > 0) {
+        const { selectedPages: currentSelected, selectedLayers, workspaceMode } = useKoharuStore.getState()
+        if (selectedLayers.length > 0) {
+          return
+        }
+        const focusInRail = railRef.current?.contains(activeEl) ?? false
+        if (workspaceMode !== 'canvas' && !focusInRail) return
+        if (currentSelected.length > 1 || (currentSelected.length === 1 && focusInRail)) {
           e.preventDefault()
           void handleDeleteSelectedPages()
         }
@@ -200,17 +233,21 @@ export function PageRail() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleDeleteSelectedPages, selected])
+  }, [handleDeleteSelectedPages])
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null)
   const [renameFolderValue, setRenameFolderValue] = useState('')
   const [exportingChapter, setExportingChapter] = useState<string | null>(null)
+  const [autoFittingChapter, setAutoFittingChapter] = useState<string | null>(null)
+  const [preparingChapterAgy, setPreparingChapterAgy] = useState<string | null>(null)
   const [translatingChapter, setTranslatingChapter] = useState<{
     name: string
     current: number
     total: number
   } | null>(null)
+  const automationQueue = useKoharuStore((state) => state.automationQueue)
+  const automationPaused = useKoharuStore((state) => state.automationPaused)
   const glossary = useGlossary(project?.name).data
   const preferences = useKoharuStore((state) => state.preferences)
   const normalized = query.trim().toLocaleLowerCase()
@@ -226,8 +263,10 @@ export function PageRail() {
     count: visiblePages.length,
     getScrollElement: () => pageList.current,
     getItemKey: (index) => visiblePages[index]?.page.id ?? index,
-    estimateSize: () => 72,
-    gap: 2,
+    estimateSize: () => 80,
+    measureElement: (element) => element.getBoundingClientRect().height || 80,
+    gap: 6,
+    paddingEnd: 14,
     overscan: 6,
     initialRect: { width: 240, height: 600 },
     observeElementRect: (instance, callback) =>
@@ -406,16 +445,238 @@ export function PageRail() {
       .finally(() => setExportingChapter(null))
   }
 
+  const handleAutoFitChapter = async (chapterName: string) => {
+    const normalizedChapter = chapterName.trim()
+    const chapterPages = pages.filter((p) => (p.chapter?.trim() ?? '') === normalizedChapter)
+    if (chapterPages.length === 0 || autoFittingChapter) return
+    setAutoFittingChapter(chapterName)
+    try {
+      const loadedPages: Page[] = []
+      for (const summary of chapterPages) {
+        const prepared = await call(commands.prepareCanvasPage, summary.id).catch(() => null)
+        if (prepared?.page) loadedPages.push(prepared.page)
+      }
+      const updates = computeChapterAutoFitUpdates(
+        loadedPages,
+        useKoharuStore.getState().layerFrames,
+        preferences?.typesetting,
+      )
+      if (updates.length > 0) {
+        await call(commands.setTypography, updates)
+        await Promise.all(
+          chapterPages.map((summary) =>
+            queryClient.invalidateQueries({ queryKey: preparedPageKey(summary.id) }),
+          ),
+        )
+        await refresh(
+          projectKey,
+          pagesKey,
+          pageKey,
+          ...(project?.name ? [glossaryKey(project.name)] : []),
+        )
+        toast.add({
+          title: t('navigator.autoFitSuccess', {
+            count: updates.length,
+            defaultValue: `Auto-fitted ${updates.length} text layer(s)`,
+          }),
+        })
+      } else {
+        toast.add({
+          title: t('navigator.autoFitNoChanges', 'All text layers already fit'),
+        })
+      }
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setAutoFittingChapter(null)
+    }
+  }
+
+  const handlePrepareChapterAgy = async (chapterName: string) => {
+    const normalizedChapter = chapterName.trim()
+    const chapterPages = pages.filter((p) => (p.chapter?.trim() ?? '') === normalizedChapter)
+    if (chapterPages.length === 0 || preparingChapterAgy !== null) return
+    setPreparingChapterAgy(chapterName)
+    try {
+      const result = await triggerAgyPrepareChapter(
+        chapterName,
+        chapterPages.map((p) => p.id),
+      )
+      if (result.via === 'offline') {
+        for (const summary of chapterPages) {
+          const freshProject = await call(commands.getProject).catch(() => project ?? null)
+          const revision = freshProject?.revision ?? project?.revision ?? 0
+          await call(commands.guessPageSpeakers, revision, summary.id)
+        }
+        await refresh(projectKey, pagesKey, pageKey)
+        return
+      }
+      if (!result.ok) {
+        toast.add({
+          type: 'warning',
+          title: result.error ?? t('inspector.agyPrepareFailed', 'AGY page preparation failed'),
+        })
+      } else if (result.via === 'http') {
+        toast.add({
+          title: t('navigator.prepareChapterAgySuccess', {
+            count: chapterPages.length,
+            chapter: chapterName,
+            defaultValue: `Prepared ${chapterPages.length} page(s) in ${chapterName}`,
+          }),
+        })
+      }
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setPreparingChapterAgy(null)
+    }
+  }
+
+  const handleAutoProcessChapter = (chapterName: string) => {
+    const normalizedChapter = chapterName.trim()
+    const chapterPages = pages.filter((p) => (p.chapter?.trim() ?? '') === normalizedChapter)
+    if (chapterPages.length === 0 || translatingChapter !== null) return
+    const alreadyActive = automationQueue.some(
+      (item) =>
+        item.chapterName === chapterName &&
+        item.status !== 'completed' &&
+        item.status !== 'failed' &&
+        item.status !== 'skipped' &&
+        item.status !== 'cancelled',
+    )
+    if (alreadyActive) {
+      toast.add({
+        title: t('navigator.chapterAlreadyQueued', {
+          chapter: chapterName,
+          defaultValue: `${chapterName} is already queued or running`,
+        }),
+      })
+      return
+    }
+    pipelineOrchestrator.enqueue([
+      {
+        chapterName,
+        pageIds: chapterPages.map((p) => p.id),
+        preset: 'full-translate-autofit',
+      },
+    ])
+    if (automationPaused) {
+      toast.add({
+        title: t(
+          'navigator.queuedWhilePaused',
+          'Added to queue (paused — resume in Activity Center)',
+        ),
+      })
+    }
+  }
+
+  const [watchlistEntry, setWatchlistEntry] = useState<WatchlistEntry | null>(() =>
+    project?.name ? getDefaultWatchlistStore().findByProject(project.name) : null,
+  )
+  const [watchlistBusy, setWatchlistBusy] = useState(false)
+
+  useEffect(() => {
+    const store = getDefaultWatchlistStore()
+    const sync = () =>
+      setWatchlistEntry(project?.name ? store.findByProject(project.name) : null)
+    sync()
+    return store.subscribe(sync)
+  }, [project?.name])
+
+  const handleWatchlistAction = async () => {
+    if (!watchlistEntry || watchlistBusy) return
+    setWatchlistBusy(true)
+    try {
+      if (watchlistEntry.pendingNewChapterIds.length > 0) {
+        const trashItems = await call(commands.getTrashItems).catch(() => [])
+        const { importedChapters } = await syncWatchlistEntry(watchlistEntry, {
+          existingPageChapters: pages.map((p) => p.chapter),
+          trashItems,
+        })
+        await refresh(
+          projectKey,
+          pagesKey,
+          pageKey,
+          ...(project?.name ? [glossaryKey(project.name)] : []),
+        )
+        toast.add({
+          title: t('navigator.syncNewSuccess', {
+            count: importedChapters.length,
+            defaultValue: `Synced ${importedChapters.length} new chapter(s)`,
+          }),
+        })
+      } else {
+        const trashItems = await call(commands.getTrashItems).catch(() => [])
+        let hadError = false
+        const updated = await checkWatchlistUpdates([watchlistEntry], {
+          existingPageChapters: pages.map((p) => p.chapter),
+          trashItems,
+          onError: (_entry, err) => {
+            hadError = true
+            reportError(err)
+          },
+        })
+        const foundCount = updated[0]?.pendingNewChapterIds.length ?? 0
+        if (!hadError) {
+          toast.add({
+            title:
+              foundCount > 0
+                ? t('navigator.updatesFound', {
+                    count: foundCount,
+                    defaultValue: `Found ${foundCount} new chapter(s)`,
+                  })
+                : t('navigator.noUpdatesFound', 'No new chapters found'),
+          })
+        }
+      }
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setWatchlistBusy(false)
+    }
+  }
+
   const handleTranslateChapter = async (chapterName: string) => {
-    const chapterPages = pages.filter((p) => p.chapter === chapterName)
-    if (chapterPages.length === 0) return
+    const normalizedChapter = chapterName.trim()
+    const chapterPages = pages.filter((p) => (p.chapter?.trim() ?? '') === normalizedChapter)
+    if (chapterPages.length === 0 || translatingChapter !== null) return
 
     setTranslatingChapter({ name: chapterName, current: 0, total: chapterPages.length })
     const initialActive = active
-    const targetLang = preferences?.pipeline?.translation?.target_language || 'en'
-    const cleanTarget = targetLang.split('-')[0]?.toLowerCase() || 'en'
+    const initialSettings = loadTranslationSettings()
+    const targetLang =
+      initialSettings.targetLanguage || preferences?.pipeline?.translation?.target_language || 'en'
 
     try {
+      const contextWindowPages = Math.max(
+        0,
+        preferences?.pipeline?.translation?.context_window_pages ?? 3,
+      )
+      const orderedChapterNames = chapterGroups.map((g) => g.name)
+      const previousDigest = project?.name
+        ? getPreviousChapterDigest(project.name, orderedChapterNames, chapterName)
+        : null
+
+      const contextPages: Page[] = []
+      const currentChapterIdx = orderedChapterNames.indexOf(chapterName)
+      if (currentChapterIdx > 0 && contextWindowPages > 0) {
+        const prevGroup = chapterGroups[currentChapterIdx - 1]
+        const trailingPrevSummaries = prevGroup ? prevGroup.items.slice(-contextWindowPages) : []
+        for (const summary of trailingPrevSummaries) {
+          try {
+            const prepared = await call(commands.prepareCanvasPage, summary.page.id)
+            if (prepared?.page) {
+              contextPages.push(prepared.page)
+            }
+          } catch {
+            // Ignore unreadable trailing pages from previous chapter
+          }
+        }
+      }
+
+      const translatedChapterPages: Page[] = []
+      let failedLayerCount = 0
+      let visionFallbackToastShown = false
       for (let i = 0; i < chapterPages.length; i++) {
         const pageSummary = chapterPages[i]!
         setTranslatingChapter({ name: chapterName, current: i + 1, total: chapterPages.length })
@@ -428,45 +689,157 @@ export function PageRail() {
           )
 
           let pageUpdated = false
+          const translatedOnPage: Record<string, string> = {}
           const translationSettings = loadTranslationSettings()
           const glossaryEntries = glossary?.enabled ? glossary.entries : []
 
-          for (const layer of textLayers) {
-            const sourceText = layer.content.source?.text ?? ''
-            if (!sourceText.trim()) continue
-
-            try {
-              if (translationSettings.provider === 'local') {
-                await call(commands.setTranslation, layer.id, null)
+          if (translationSettings.provider === 'local') {
+            const translatableIds = textLayers
+              .filter((l) => (l.content.source?.text ?? '').trim().length > 0)
+              .map((l) => l.id)
+            if (translatableIds.length > 0) {
+              try {
+                for (const id of translatableIds) {
+                  await call(commands.setTranslation, id, null)
+                }
                 await call(
                   commands.process,
-                  { scope: 'entities', value: [layer.id] },
+                  { scope: 'entities', value: translatableIds },
                   { operation: 'only', stage: 'translation' },
                 )
-                pageUpdated = true
-              } else {
-                const translated = await executeTranslation(
-                  sourceText,
-                  translationSettings,
-                  cleanTarget,
-                  glossaryEntries,
-                )
-                if (translated) {
-                  await call(commands.setTranslation, layer.id, translated)
-                  pageUpdated = true
+                // Clear stale approved badges for all overwritten layers
+                const storeApi = useKoharuStore.getState()
+                for (const id of translatableIds) {
+                  storeApi.clearLayerApproved(id, project?.name)
                 }
+                pageUpdated = true
+              } catch (err) {
+                failedLayerCount += translatableIds.length
+                reportError(err)
               }
-            } catch (err) {
-              console.error(`Failed to translate layer ${layer.id}:`, err)
+            }
+          } else {
+            const translatableCount = textLayers.filter(
+              (l) => (l.content.source?.text ?? '').trim().length > 0,
+            ).length
+            if (translatableCount > 0) {
+              try {
+                const visionEnabled =
+                  translationSettings.visionEnabled ??
+                  preferences?.pipeline?.translation?.generation?.vision ??
+                  false
+                const result = await translatePageWithEngine({
+                  page: pageDetail,
+                  settings: translationSettings,
+                  targetLanguage: targetLang,
+                  glossaryEntries,
+                  prevPages: [...contextPages],
+                  chapterDigest: previousDigest,
+                  projectName: project?.name,
+                  visionEnabled,
+                })
+
+                const storeApi = useKoharuStore.getState()
+                if (result.tmReusedLayerIds.length > 0) {
+                  storeApi.markTmReusedLayers(result.tmReusedLayerIds)
+                }
+                const reusedSet = new Set(result.tmReusedLayerIds)
+                const clearedIds = Object.keys(result.translations).filter(
+                  (id) => !reusedSet.has(id),
+                )
+                if (clearedIds.length > 0) {
+                  storeApi.clearTmReusedLayers(clearedIds)
+                }
+
+                if (result.visionFallbackWarning && !visionFallbackToastShown) {
+                  visionFallbackToastShown = true
+                  toast.add({
+                    type: 'warning',
+                    title: result.visionFallbackWarning,
+                  })
+                }
+
+                for (const [layerId, translated] of Object.entries(result.translations)) {
+                  if (!translated) continue
+                  try {
+                    await call(commands.setTranslation, layerId, translated)
+                    if (!reusedSet.has(layerId)) {
+                      storeApi.clearLayerApproved(layerId, project?.name)
+                    }
+                    translatedOnPage[layerId] = translated
+                    pageUpdated = true
+                  } catch (err) {
+                    failedLayerCount += 1
+                    console.error(`Failed to save translation for layer ${layerId}:`, err)
+                  }
+                }
+
+                if (result.failedLayers.length > 0) {
+                  failedLayerCount += result.failedLayers.length
+                }
+              } catch (err) {
+                failedLayerCount += translatableCount
+                console.error(`Failed to translate page ${pageSummary.id}:`, err)
+              }
             }
           }
 
+          let nextContextPage: Page | null = null
           if (pageUpdated) {
-            await call(commands.prepareCanvasPage, pageSummary.id)
+            const prepared = await call(commands.prepareCanvasPage, pageSummary.id)
+            nextContextPage = prepared?.page ?? pageDetail
+          } else {
+            nextContextPage = pageDetail
+          }
+          if (Object.keys(translatedOnPage).length > 0 && nextContextPage === pageDetail) {
+            nextContextPage = {
+              ...pageDetail,
+              layers: pageDetail.layers.map((l) =>
+                l.type === 'text' && translatedOnPage[l.id]
+                  ? {
+                      ...l,
+                      content: {
+                        ...l.content,
+                        translation: { text: translatedOnPage[l.id]!, language: null },
+                      },
+                    }
+                  : l,
+              ),
+            }
+          }
+          if (nextContextPage) {
+            contextPages.push(nextContextPage)
+            if (contextWindowPages > 0 && contextPages.length > contextWindowPages) {
+              contextPages.splice(0, contextPages.length - contextWindowPages)
+            }
+            translatedChapterPages.push(nextContextPage)
           }
         } catch (err) {
           console.error(`Failed to translate page ${pageSummary.id}:`, err)
         }
+      }
+
+      if (project?.name && translatedChapterPages.length > 0) {
+        const digest = buildChapterMemoryDigest(
+          chapterName,
+          translatedChapterPages,
+          glossary?.enabled ? glossary.entries : [],
+        )
+        saveChapterDigest(project.name, digest)
+      }
+
+      try {
+        const issues = await call(commands.lintGlossary, chapterName)
+        useKoharuStore.getState().setChapterQaIssues(chapterName, issues)
+      } catch {
+        // Non-fatal: manual Verify QA remains available
+      }
+      if (failedLayerCount > 0) {
+        reportError(
+          new Error(
+            `${failedLayerCount} text bubble(s) in ${chapterName} failed or were blocked during translation.`,
+          ),
+        )
       }
     } finally {
       if (initialActive) {
@@ -536,8 +909,12 @@ export function PageRail() {
 
   return (
     <>
-      <aside className='glass-surface flex h-full min-h-0 flex-col bg-[var(--surface-sidebar)]'>
-        <header className='flex h-10 shrink-0 items-center justify-between px-2.5'>
+      <aside
+        ref={railRef}
+        tabIndex={-1}
+        className='glass-surface flex h-full min-h-0 flex-col bg-[var(--surface-sidebar)] focus:outline-none'
+      >
+        <header className='flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1.5 px-2.5 py-1'>
           <div className='flex min-w-0 items-center gap-2'>
             <h2 className='text-[11px] font-semibold'>{t('navigator.pages')}</h2>
             <span className='rounded-full bg-primary/[0.07] px-1.5 py-0.5 text-[9px] text-muted-foreground tabular-nums'>
@@ -545,6 +922,44 @@ export function PageRail() {
             </span>
           </div>
           <div className='flex items-center gap-1.5'>
+            {watchlistEntry ? (
+              <Button
+                type='button'
+                variant='ghost'
+                size='xs'
+                disabled={watchlistBusy}
+                onClick={() => void handleWatchlistAction()}
+                className='h-6 gap-1 px-1.5 text-[9px] font-medium text-primary'
+              >
+                {watchlistBusy ? (
+                  <LoaderCircle className='size-3 animate-spin motion-reduce:animate-none' />
+                ) : null}
+                {watchlistEntry.pendingNewChapterIds.length > 0
+                  ? t('navigator.syncNewChapters', {
+                      count: watchlistEntry.pendingNewChapterIds.length,
+                      defaultValue: `Sync ${watchlistEntry.pendingNewChapterIds.length} New`,
+                    })
+                  : t('navigator.checkUpdates', 'Check Updates')}
+              </Button>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label={t('navigator.addSource', 'Add Source')}
+                    title={t('navigator.addSource', 'Add Source')}
+                    className='size-7 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'
+                    onClick={() => setAddSourceOpen(true)}
+                  >
+                    <Globe className='size-3.5 text-primary' />
+                  </Button>
+                }
+              />
+              <TooltipContent>{t('navigator.addSource', 'Add Source')}</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -619,13 +1034,17 @@ export function PageRail() {
               <PageImportMenu importing={importing} onImport={importPages} />
             </div>
           </div>
-        ) : visiblePages.length === 0 && chapterGroups.length === 0 ? (
+        ) : (normalized && visiblePages.length === 0) ||
+          (visiblePages.length === 0 && chapterGroups.length === 0) ? (
           <div className='grid flex-1 place-items-center px-4 text-center text-[10px] text-muted-foreground'>
             {t('navigator.noResults')}
           </div>
         ) : (
           chapterGroups.length > 0 ? (
-            <ScrollArea className='min-h-0 flex-1' viewportClassName='px-1.5 py-1.5'>
+            <ScrollArea
+              className='min-h-0 flex-1 overflow-hidden'
+              viewportClassName='px-1.5 pt-1.5 pb-4'
+            >
               <div className='space-y-2'>
                 {chapterGroups.map((group) => {
                   const isCollapsed = collapsedChapters.has(group.name)
@@ -715,11 +1134,32 @@ export function PageRail() {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align='end'>
                               <DropdownMenuItem
+                                disabled={group.items.length === 0 || preparingChapterAgy !== null}
+                                onClick={() => void handlePrepareChapterAgy(group.name)}
+                              >
+                                <Bot className='size-3.5' />{' '}
+                                {t('navigator.prepareChapterAgy', 'AGY Prepare Chapter')}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
                                 disabled={group.items.length === 0 || translatingChapter !== null}
                                 onClick={() => handleTranslateChapter(group.name)}
                               >
                                 <Languages className='size-3.5' />{' '}
                                 {t('navigator.translateChapter', 'Translate Chapter')}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={group.items.length === 0 || translatingChapter !== null}
+                                onClick={() => handleAutoProcessChapter(group.name)}
+                              >
+                                <Play className='size-3.5' />{' '}
+                                {t('navigator.autoProcessChapter', 'Auto-Process Chapter')}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={group.items.length === 0 || autoFittingChapter !== null}
+                                onClick={() => void handleAutoFitChapter(group.name)}
+                              >
+                                <Sparkles className='size-3.5' />{' '}
+                                {t('navigator.autoFitAll', 'Auto-Fit All')}
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleImportToFolder(group.name, 'files')}>
                                 <FilePlus2 className='size-3.5' /> {t('navigator.importFilesToFolder', 'Import files to this folder')}
@@ -880,8 +1320,8 @@ export function PageRail() {
             </ScrollArea>
           ) : (
           <ScrollArea
-            className='min-h-0 flex-1'
-            viewportClassName='px-1.5 py-1.5'
+            className='min-h-0 flex-1 overflow-hidden'
+            viewportClassName='px-1.5 pt-1.5 pb-3'
             viewportRef={pageList}
           >
             <div className='relative w-full' style={{ height: pageVirtualizer.getTotalSize() }}>
@@ -892,8 +1332,9 @@ export function PageRail() {
                 return (
                   <div
                     key={virtualRow.key}
+                    ref={pageVirtualizer.measureElement}
                     data-index={virtualRow.index}
-                    className='absolute top-0 left-0 w-full'
+                    className='flow-root absolute top-0 left-0 w-full'
                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                   >
                     <PageItem
@@ -928,7 +1369,10 @@ export function PageRail() {
           )
         )}
 
-        <div className='mt-auto flex shrink-0 items-center gap-2 px-2 py-2'>
+        <div
+          data-testid='page-rail-footer'
+          className='mt-auto flex shrink-0 items-center gap-2 border-t border-border/60 px-2.5 py-2.5'
+        >
           <Tooltip>
             <TooltipTrigger
               render={
@@ -1356,7 +1800,12 @@ function PageItem({
     >
       <div className='grid h-16 w-12 place-items-center overflow-hidden rounded-lg bg-[var(--surface-well)]'>
         {page.source_asset ? (
-          <PageThumbnail page={page.id} asset={page.source_asset} label={page.label} />
+          <PageThumbnail
+            page={page.id}
+            asset={page.source_asset}
+            label={page.label}
+            active={active}
+          />
         ) : (
           <span className='text-[9px] text-muted-foreground'>{t('navigator.noImage')}</span>
         )}
@@ -1440,33 +1889,154 @@ function PageItem({
   )
 }
 
-function PageThumbnail({ page, asset, label }: { page: string; asset: string; label: string }) {
+function PageThumbnail({
+  page,
+  asset,
+  label,
+  active,
+}: {
+  page: string
+  asset: string
+  label: string
+  active: boolean
+}) {
   const { t } = useTranslation()
   const [source, setSource] = useState<string | null>(null)
   const [settled, setSettled] = useState(false)
+  const currentUrlRef = useRef<string | null>(null)
+  const committedUrlRef = useRef<string | null>(null)
+  const activePageData = usePage().data
+  const projectRevision = useProject().data?.revision ?? null
 
   useEffect(() => {
     setSettled(false)
     const timeout = window.setTimeout(() => setSettled(true), 100)
     return () => window.clearTimeout(timeout)
-  }, [asset])
+  }, [page, asset])
 
-  const thumbnail = useQuery({
-    queryKey: ['thumbnail', asset],
-    queryFn: async () => new Uint8Array(await call(commands.getThumbnail, page)),
+  const preparedCached = useQuery<CanvasPagePreparation | null>({
+    queryKey: preparedPageKey(page),
+    queryFn: async () =>
+      queryClient.getQueryData<CanvasPagePreparation | null>(preparedPageKey(page)) ?? null,
+    enabled: false,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  }).data
+
+  const effectivePrepared = useMemo<CanvasPagePreparation | null>(() => {
+    if (active && activePageData?.id === page && projectRevision != null) {
+      if (preparedCached?.revision === projectRevision) {
+        return { ...preparedCached, page: activePageData }
+      }
+      if (activePageData.layers.some((layer) => layer.type !== 'artwork')) {
+        return {
+          page: activePageData,
+          revision: preparedCached?.revision ?? projectRevision,
+        }
+      }
+    }
+    return preparedCached ?? null
+  }, [active, activePageData, page, preparedCached, projectRevision])
+
+  const { signature: visualSignature, hasUnkeyedVisualLayer } = useMemo(
+    () => buildVisualLayerSignature(effectivePrepared?.page, { includeText: true }),
+    [effectivePrepared?.page],
+  )
+  const imageRevisionKey = hasUnkeyedVisualLayer ? (effectivePrepared?.revision ?? null) : null
+
+  const thumbnailBlob = useQuery<Blob | null>({
+    queryKey: ['thumbnail', page, asset, visualSignature, imageRevisionKey],
+    queryFn: async () => {
+      if (effectivePrepared?.page && effectivePrepared.revision != null) {
+        try {
+          const composited = await loadPreparedPageComposite(effectivePrepared, {
+            maxDimension: 256,
+            includeText: true,
+          })
+          if (composited) return composited
+        } catch {
+          // Fall back to raw thumbnail below
+        }
+      }
+      const raw = await call(commands.getThumbnail, page)
+      const bytes = toUint8Array(raw as number[] | ArrayBuffer | null | undefined)
+      if (!bytes) return null
+      const mimeType = detectImageMimeType(bytes) ?? 'image/webp'
+      return new Blob([new Uint8Array(bytes)], { type: mimeType })
+    },
     enabled: settled,
     staleTime: Number.POSITIVE_INFINITY,
+    placeholderData: keepPreviousData,
     notifyOnChangeProps: ['data'],
   }).data
 
   useEffect(() => {
-    if (!thumbnail) return
-    const url = URL.createObjectURL(new Blob([thumbnail.buffer], { type: 'image/webp' }))
-    setSource(url)
-    return () => {
-      URL.revokeObjectURL(url)
+    if (thumbnailBlob === undefined) return
+    if (
+      thumbnailBlob === null ||
+      typeof URL === 'undefined' ||
+      typeof URL.createObjectURL !== 'function'
+    ) {
+      currentUrlRef.current = null
+      setSource(null)
+      return
     }
-  }, [thumbnail])
+
+    let cancelled = false
+    const nextUrl = URL.createObjectURL(thumbnailBlob)
+
+    const commit = () => {
+      if (cancelled) {
+        if (typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(nextUrl)
+        }
+        return
+      }
+      currentUrlRef.current = nextUrl
+      setSource(nextUrl)
+    }
+
+    if (
+      currentUrlRef.current &&
+      typeof Image !== 'undefined' &&
+      typeof HTMLImageElement !== 'undefined' &&
+      typeof HTMLImageElement.prototype.decode === 'function'
+    ) {
+      const probe = new Image()
+      probe.src = nextUrl
+      void probe.decode().then(commit, commit)
+    } else {
+      commit()
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [thumbnailBlob])
+
+  useEffect(() => {
+    const prevUrl = committedUrlRef.current
+    committedUrlRef.current = source
+    if (
+      prevUrl &&
+      prevUrl !== source &&
+      typeof URL !== 'undefined' &&
+      typeof URL.revokeObjectURL === 'function'
+    ) {
+      URL.revokeObjectURL(prevUrl)
+    }
+  }, [source])
+
+  useEffect(() => {
+    return () => {
+      const urlToRevoke = committedUrlRef.current ?? currentUrlRef.current
+      if (urlToRevoke && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(urlToRevoke)
+      }
+      committedUrlRef.current = null
+      currentUrlRef.current = null
+    }
+  }, [])
 
   return (
     <div className='grid size-full place-items-center'>

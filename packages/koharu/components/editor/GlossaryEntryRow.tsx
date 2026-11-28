@@ -5,9 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { glossaryKinds, normalizeGlossaryTranslation } from '@/lib/glossary'
-import { reportError } from '@/lib/backend'
-import { useProject, useUpdateCharacterProfile } from '@/lib/queries'
-import { useKoharuStore } from '@/lib/store'
+import { invoke, reportError } from '@/lib/backend'
+import { focusPageEntity } from '@/lib/queries'
 import {
   commands,
   type CharacterGender,
@@ -48,8 +47,6 @@ export function GlossaryEntryRow({
   onDelete,
 }: GlossaryEntryRowProps) {
   const { t } = useTranslation()
-  const project = useProject().data
-  const updateCharacterProfile = useUpdateCharacterProfile(project?.name)
   const [source, setSource] = useState(entry.source)
   const [translation, setTranslation] = useState(entry.translation ?? '')
   const [tone, setTone] = useState(entry.character?.tone ?? '')
@@ -62,13 +59,12 @@ export function GlossaryEntryRow({
   )
   const cancelSourceBlur = useRef(false)
   const cancelTranslationBlur = useRef(false)
+  const cancelNextBlur = useRef(false)
   const occurrenceIndexRef = useRef(0)
-  const selectPages = useKoharuStore((state) => state.selectPages)
-  const selectLayers = useKoharuStore((state) => state.selectLayers)
 
   const handleLocate = async () => {
     try {
-      const occurrences = await commands.locateGlossaryEntry(entry.id)
+      const occurrences = await invoke(commands.locateGlossaryEntry, entry.id)
       if (!occurrences || occurrences.length === 0) {
         toast.add({ title: t('glossary.noOccurrences', 'No occurrences found on pages') })
         return
@@ -76,8 +72,7 @@ export function GlossaryEntryRow({
       const idx = occurrenceIndexRef.current % occurrences.length
       const occurrence = occurrences[idx]
       occurrenceIndexRef.current = idx + 1
-      selectPages([occurrence.pageId])
-      selectLayers([occurrence.entityId])
+      await focusPageEntity(occurrence.pageId, occurrence.entityId)
     } catch (e) {
       reportError(e)
     }
@@ -125,6 +120,10 @@ export function GlossaryEntryRow({
     if (value !== entry.translation) onUpdate(patch({ translation: value }))
   }
   const saveForbiddenVariants = () => {
+    if (cancelNextBlur.current) {
+      cancelNextBlur.current = false
+      return
+    }
     const next = forbiddenVariantsText
       .split(',')
       .map((item) => item.trim())
@@ -137,24 +136,18 @@ export function GlossaryEntryRow({
     }
   }
   const saveCharacterProfile = (overrides: Partial<CharacterProfile>) => {
+    const draftHonorific = honorificPolicy.trim() || null
     const profile: CharacterProfile = {
       id: entry.id,
       gender: entry.character?.gender ?? 'unspecified',
-      firstPerson: entry.character?.firstPerson ?? null,
-      secondPerson: entry.character?.secondPerson ?? null,
-      tone: entry.character?.tone ?? null,
-      customInstructions: entry.character?.customInstructions ?? null,
-      ...(entry.character?.honorificPolicy !== undefined
-        ? { honorificPolicy: entry.character.honorificPolicy }
+      firstPerson: firstPerson.trim() || null,
+      secondPerson: secondPerson.trim() || null,
+      tone: tone.trim() || null,
+      customInstructions: customInstructions.trim() || null,
+      ...(draftHonorific !== null || entry.character?.honorificPolicy !== undefined
+        ? { honorificPolicy: draftHonorific }
         : {}),
       ...overrides,
-    }
-    if (project?.name) {
-      updateCharacterProfile.mutate({
-        revision: project.revision ?? entry.revision,
-        entryId: entry.id,
-        profile,
-      })
     }
     onUpdate(patch({ character: profile }))
   }
@@ -285,6 +278,11 @@ export function GlossaryEntryRow({
           onBlur={saveForbiddenVariants}
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur()
+            if (event.key === 'Escape') {
+              cancelNextBlur.current = true
+              setForbiddenVariantsText((entry.forbiddenVariants ?? []).join(', '))
+              event.currentTarget.blur()
+            }
           }}
         />
       </div>
@@ -325,6 +323,12 @@ export function GlossaryEntryRow({
               </label>
               <Select
                 value={entry.character?.gender ?? 'unspecified'}
+                items={{
+                  unspecified: t('glossary.genderUnspecified', 'Unspecified'),
+                  male: t('glossary.genderMale', 'Male'),
+                  female: t('glossary.genderFemale', 'Female'),
+                  non_binary: t('glossary.genderNonBinary', 'Non-Binary'),
+                }}
                 disabled={disabled}
                 onValueChange={(gender) => {
                   if (!gender) return
@@ -357,9 +361,21 @@ export function GlossaryEntryRow({
                 disabled={disabled}
                 className='h-6 px-1.5 text-[10px]'
                 onBlur={() => {
+                  if (cancelNextBlur.current) {
+                    cancelNextBlur.current = false
+                    return
+                  }
                   const val = tone.trim() || null
                   if (val !== (entry.character?.tone ?? null)) {
                     saveCharacterProfile({ tone: val })
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                  if (event.key === 'Escape') {
+                    cancelNextBlur.current = true
+                    setTone(entry.character?.tone ?? '')
+                    event.currentTarget.blur()
                   }
                 }}
               />
@@ -375,9 +391,21 @@ export function GlossaryEntryRow({
                 disabled={disabled}
                 className='h-6 px-1.5 text-[10px]'
                 onBlur={() => {
+                  if (cancelNextBlur.current) {
+                    cancelNextBlur.current = false
+                    return
+                  }
                   const val = firstPerson.trim() || null
                   if (val !== (entry.character?.firstPerson ?? null)) {
                     saveCharacterProfile({ firstPerson: val })
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                  if (event.key === 'Escape') {
+                    cancelNextBlur.current = true
+                    setFirstPerson(entry.character?.firstPerson ?? '')
+                    event.currentTarget.blur()
                   }
                 }}
               />
@@ -393,9 +421,21 @@ export function GlossaryEntryRow({
                 disabled={disabled}
                 className='h-6 px-1.5 text-[10px]'
                 onBlur={() => {
+                  if (cancelNextBlur.current) {
+                    cancelNextBlur.current = false
+                    return
+                  }
                   const val = secondPerson.trim() || null
                   if (val !== (entry.character?.secondPerson ?? null)) {
                     saveCharacterProfile({ secondPerson: val })
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                  if (event.key === 'Escape') {
+                    cancelNextBlur.current = true
+                    setSecondPerson(entry.character?.secondPerson ?? '')
+                    event.currentTarget.blur()
                   }
                 }}
               />
@@ -414,9 +454,21 @@ export function GlossaryEntryRow({
                 disabled={disabled}
                 className='h-6 px-1.5 text-[10px]'
                 onBlur={() => {
+                  if (cancelNextBlur.current) {
+                    cancelNextBlur.current = false
+                    return
+                  }
                   const val = customInstructions.trim() || null
                   if (val !== (entry.character?.customInstructions ?? null)) {
                     saveCharacterProfile({ customInstructions: val })
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                  if (event.key === 'Escape') {
+                    cancelNextBlur.current = true
+                    setCustomInstructions(entry.character?.customInstructions ?? '')
+                    event.currentTarget.blur()
                   }
                 }}
               />
@@ -436,6 +488,10 @@ export function GlossaryEntryRow({
                 disabled={disabled}
                 className='h-6 px-1.5 text-[10px]'
                 onBlur={() => {
+                  if (cancelNextBlur.current) {
+                    cancelNextBlur.current = false
+                    return
+                  }
                   const val = honorificPolicy.trim() || null
                   if (val !== (entry.character?.honorificPolicy ?? null)) {
                     saveCharacterProfile({ honorificPolicy: val })
@@ -443,6 +499,11 @@ export function GlossaryEntryRow({
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur()
+                  if (event.key === 'Escape') {
+                    cancelNextBlur.current = true
+                    setHonorificPolicy(entry.character?.honorificPolicy ?? '')
+                    event.currentTarget.blur()
+                  }
                 }}
               />
             </div>

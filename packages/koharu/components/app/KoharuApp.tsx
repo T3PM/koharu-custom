@@ -7,6 +7,7 @@ import { AnimatedAuroraBackground } from '@/components/app/AnimatedAuroraBackgro
 import { TitleBar } from '@/components/app/TitleBar'
 import { Editor } from '@/components/editor/Editor'
 import { SettingsPage } from '@/components/preferences/SettingsPage'
+import { AddSourceDialog } from '@/components/sources/AddSourceDialog'
 import { StartView } from '@/components/start/StartView'
 import { useProject } from '@/lib/queries'
 import { useKoharuStore } from '@/lib/store'
@@ -25,8 +26,8 @@ export function KoharuApp() {
   const editorOpen = project !== undefined && project !== null && !settingsOpen
 
   useEffect(() => {
-    if (!projectLoaded || selectedPages.length > 0) return
-    selectPages(activePage ? [activePage] : [])
+    if (!projectLoaded || selectedPages.length > 0 || !activePage) return
+    selectPages([activePage])
     selectLayers([])
   }, [activePage, projectLoaded, selectLayers, selectPages, selectedPages.length])
 
@@ -54,6 +55,7 @@ export function KoharuApp() {
         ) : (
           <Editor />
         )}
+        <AddSourceDialog />
       </div>
     </div>
   )

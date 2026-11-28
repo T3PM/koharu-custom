@@ -295,4 +295,46 @@ describe('glossary helpers', () => {
     expect(updated.wholeWord).toBe(true)
     expect(updated.caseSensitive).toBe(true)
   })
+
+  it('replaces $1.00 and $& literally without regex backreference corruption (COR-01)', () => {
+    const dollarEntries = [
+      { source: 'PRICE', translation: '$1.00 ($&)', enabled: true },
+    ]
+    expect(applyGlossaryReplacements('Total: PRICE', dollarEntries)).toBe('Total: $1.00 ($&)')
+  })
+
+  it('handles CJK and non-ASCII terms safely when wholeWord is enabled (COR-01)', () => {
+    const cjkEntries = [
+      { source: '春香', translation: 'Haruka', enabled: true },
+      { source: 'cat', translation: 'feline', enabled: true },
+      { source: 'café', translation: 'coffeehouse', enabled: true },
+      { source: 'кот', translation: 'cat', enabled: true },
+    ]
+    expect(
+      applyGlossaryReplacements('春香さんとcatとscatter café décafé кот котик', cjkEntries, {
+        wholeWord: true,
+      }),
+    ).toBe('Harukaさんとfelineとscatter coffeehouse décafé cat котик')
+  })
+
+  it('supports Hangul/Thai wholeWord boundaries and avoids cascading double-replacement', () => {
+    const mixedEntries = [
+      { source: '성진우', translation: 'Sung Jinwoo', enabled: true },
+      { source: 'สมชาย', translation: 'Somchai', enabled: true },
+      { source: 'Dr. Smith', translation: 'Smith-sensei', enabled: true },
+      { source: 'Smith', translation: 'Sumisu', enabled: true },
+    ]
+    expect(
+      applyGlossaryReplacements('성진우는 สมชายไป Hello Dr. Smith and Smith', mixedEntries, {
+        wholeWord: true,
+      }),
+    ).toBe('Sung Jinwoo는 Somchaiไป Hello Smith-sensei and Sumisu')
+
+    const selfReferential = [
+      { source: 'Alpha', translation: 'GLOSS', enabled: true },
+      { source: 'GLOSS', translation: 'Glossary', enabled: true },
+    ]
+    const sub = substituteGlossaryTokens('Alpha and GLOSS', selfReferential)
+    expect(restoreGlossaryTokens(sub.text, sub.tokenMap)).toBe('GLOSS and Glossary')
+  })
 })

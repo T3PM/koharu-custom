@@ -102,13 +102,17 @@ function installProject() {
     layers: [layer],
     regions: [],
   }
-  queryClient.setQueryData(projectKey, {
+  const project = {
     name: 'Book',
     revision: 1,
     active_page: 'page',
     can_undo: false,
     can_redo: false,
-  })
+  }
+  vi.spyOn(commands, 'getProject').mockResolvedValue(project)
+  vi.spyOn(commands, 'getPages').mockResolvedValue([])
+  vi.spyOn(commands, 'getPage').mockResolvedValue(page)
+  queryClient.setQueryData(projectKey, project)
   queryClient.setQueryData(pagesKey, [])
   queryClient.setQueryData(pageKey, page)
   useKoharuStore.setState({ selectedLayers: [], tool: 'select' })

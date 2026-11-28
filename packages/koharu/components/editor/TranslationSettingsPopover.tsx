@@ -8,8 +8,14 @@ import { Button } from '@koharu/ui/components/button'
 import { Input } from '@koharu/ui/components/input'
 import { NativeSelect } from '@koharu/ui/components/native-select'
 import { Popover, PopoverContent, PopoverTrigger } from '@koharu/ui/components/popover'
+import { Switch } from '@koharu/ui/components/switch'
 import type { TranslationProvider, TranslationSettings } from '@/lib/translation'
-import { loadTranslationSettings, modelSelection, saveTranslationSettings } from '@/lib/translation'
+import {
+  isLlmTranslationProvider,
+  loadTranslationSettings,
+  modelSelection,
+  saveTranslationSettings,
+} from '@/lib/translation'
 import { receivePreferences, useKoharuStore } from '@/lib/store'
 import { savePreferences } from '@/lib/backend'
 
@@ -35,6 +41,11 @@ export function TranslationSettingsPopover({ compact = false, onSettingsChange }
   }
 
   const isCloud = settings.provider !== 'google' && settings.provider !== 'local'
+  const isLlm = isLlmTranslationProvider(settings.provider)
+  const visionEnabled =
+    settings.visionEnabled ?? preferences?.pipeline?.translation?.generation?.vision ?? false
+  const tmEnabled = settings.tmEnabled !== false
+  const tmSfxAutoReuse = settings.tmSfxAutoReuse !== false
 
   const providerDisplayLabel =
     settings.provider === 'google'
@@ -207,6 +218,71 @@ export function TranslationSettingsPopover({ compact = false, onSettingsChange }
                   className='h-7 text-xs font-mono'
                   onChange={(e) => updateSetting('customEndpoint', e.currentTarget.value)}
                 />
+              </div>
+            )}
+
+            {isLlm && (
+              <div className='space-y-2 border-t pt-2'>
+                <div className='flex items-center justify-between gap-2'>
+                  <div className='min-w-0 space-y-0.5'>
+                    <p className='text-[11px] font-medium text-foreground'>
+                      {t('translation.visionEnabled', 'Page Vision')}
+                    </p>
+                    <p className='text-[9px] leading-tight text-muted-foreground'>
+                      {t(
+                        'translation.visionEnabledDesc',
+                        'Attach an annotated page image with numbered bubble boxes',
+                      )}
+                    </p>
+                  </div>
+                  <Switch
+                    size='sm'
+                    aria-label={t('translation.visionEnabled', 'Page Vision')}
+                    checked={visionEnabled}
+                    onCheckedChange={(checked) => updateSetting('visionEnabled', checked)}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between gap-2'>
+                  <div className='min-w-0 space-y-0.5'>
+                    <p className='text-[11px] font-medium text-foreground'>
+                      {t('translation.tmEnabled', 'Translation Memory')}
+                    </p>
+                    <p className='text-[9px] leading-tight text-muted-foreground'>
+                      {t(
+                        'translation.tmEnabledDesc',
+                        'Inject approved terms and auto-reuse verified SFX',
+                      )}
+                    </p>
+                  </div>
+                  <Switch
+                    size='sm'
+                    aria-label={t('translation.tmEnabled', 'Translation Memory')}
+                    checked={tmEnabled}
+                    onCheckedChange={(checked) => updateSetting('tmEnabled', checked)}
+                  />
+                </div>
+
+                <div className='flex items-center justify-between gap-2'>
+                  <div className='min-w-0 space-y-0.5'>
+                    <p className='text-[11px] font-medium text-foreground'>
+                      {t('translation.tmSfxAutoReuse', 'Auto-Reuse Short SFX')}
+                    </p>
+                    <p className='text-[9px] leading-tight text-muted-foreground'>
+                      {t(
+                        'translation.tmSfxAutoReuseDesc',
+                        'Reuse verified sound effects (<= 8 chars) before calling LLM',
+                      )}
+                    </p>
+                  </div>
+                  <Switch
+                    size='sm'
+                    aria-label={t('translation.tmSfxAutoReuse', 'Auto-Reuse Short SFX')}
+                    checked={tmSfxAutoReuse}
+                    disabled={!tmEnabled}
+                    onCheckedChange={(checked) => updateSetting('tmSfxAutoReuse', checked)}
+                  />
+                </div>
               </div>
             )}
           </>

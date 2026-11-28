@@ -104,9 +104,17 @@
 /* Apple HIG frosted-aurora Material token overrides */
 html[data-glass='true']:not(.dark) {
   --glass-border: rgb(255 255 255 / 0.58);
+  --glass-hairline: rgb(20 16 38 / 0.12);
+  --glass-hairline-strong: rgb(20 16 38 / 0.2);
   --glass-specular: rgb(255 255 255 / 0.78);
+  --glass-specular-top: rgb(255 255 255 / 0.8);
   --glass-edge: rgb(20 16 38 / 0.06);
   --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  --glass-subpanel-bg: color-mix(in srgb, rgb(255 252 255) calc(var(--glass-opacity) * 58%), transparent);
+  --glass-pill-bg: color-mix(in srgb, rgb(255 255 255) calc(var(--glass-opacity) * 72%), transparent);
+  --glass-floating-bg: color-mix(in srgb, rgb(255 254 255) calc(var(--glass-opacity) * 86%), transparent);
+  --glass-card-bg: color-mix(in srgb, rgb(255 253 255) calc(var(--glass-opacity) * 66%), transparent);
+  --glass-input-bg: rgb(255 255 255 / 0.6);
   --surface-titlebar: color-mix(in srgb, rgb(255 250 255) calc(var(--glass-opacity) * 68%), transparent);
   --surface-toolbar: color-mix(in srgb, rgb(255 252 255) calc(var(--glass-opacity) * 66%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -117,15 +125,23 @@ html[data-glass='true']:not(.dark) {
   --input: rgb(22 18 36 / 0.14);
   --muted: rgb(244 240 252 / 0.56);
   --secondary: rgb(255 255 255 / 0.54);
-  --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+  --shadow-toolrail: 0 6px 20px -4px rgba(18, 12, 38, 0.14), 0 2px 6px rgba(18, 12, 38, 0.08);
 }
 
 html.dark:root[data-glass='true'] {
-  --workspace-background-rgb: 13 10 26;
+  --workspace-background-rgb: 28 24 46;
   --glass-border: rgb(255 255 255 / 0.14);
+  --glass-hairline: rgb(255 255 255 / 0.14);
+  --glass-hairline-strong: rgb(255 255 255 / 0.24);
   --glass-specular: rgb(255 255 255 / 0.12);
+  --glass-specular-top: rgb(255 255 255 / 0.2);
   --glass-edge: rgb(255 255 255 / 0.08);
   --glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  --glass-subpanel-bg: color-mix(in srgb, rgb(22 19 36) calc(var(--glass-opacity) * 64%), transparent);
+  --glass-pill-bg: color-mix(in srgb, rgb(28 24 44) calc(var(--glass-opacity) * 68%), transparent);
+  --glass-floating-bg: color-mix(in srgb, rgb(26 23 42) calc(var(--glass-opacity) * 76%), transparent);
+  --glass-card-bg: color-mix(in srgb, rgb(18 15 30) calc(var(--glass-opacity) * 72%), transparent);
+  --glass-input-bg: rgb(255 255 255 / 0.08);
   --surface-titlebar: color-mix(in srgb, rgb(22 19 36) calc(var(--glass-opacity) * 46%), transparent);
   --surface-toolbar: color-mix(in srgb, rgb(18 16 30) calc(var(--glass-opacity) * 44%), transparent);
   --surface-sidebar: var(--surface-titlebar);
@@ -142,8 +158,8 @@ html.dark:root[data-glass='true'] {
   --accent-foreground: #ffd6dd;
   --border: rgb(255 255 255 / 0.12);
   --input: rgb(255 255 255 / 0.16);
-  --shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
-  --shadow-floating: 0 16px 40px rgb(6 4 14 / 0.52), 0 2px 8px rgb(6 4 14 / 0.32);
+  --shadow-toolrail: 0 6px 20px -4px rgba(18, 12, 38, 0.14), 0 2px 6px rgba(18, 12, 38, 0.08);
+  --shadow-floating: 0 8px 24px -4px rgb(12 8 28 / 0.18), 0 2px 8px rgb(12 8 28 / 0.10);
 }
 
 /* Ambient Depth Glow for Glass Theme */
@@ -241,23 +257,23 @@ html.dark:root[data-glass='true'] {
 
   /* Floating Island Panels & Rounded Glass Styling */
   [data-glass='true'] header[data-tauri-drag-region] {
-    margin: 8px 12px 4px 12px;
+    margin: 10px 14px 6px 14px;
     border-radius: 16px;
     border: 1px solid var(--glass-hairline);
     overflow: hidden;
-    box-shadow: var(--glass-rim), 0 8px 24px -4px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--glass-rim), 0 4px 16px -4px rgba(18, 12, 38, 0.10);
   }
 
   [data-glass='true'] [data-slot='resizable-panel-group'],
   [data-glass='true'] [data-panel-group-id='editor'] {
-    padding: 6px 12px 12px 12px;
+    padding: 6px 14px 14px 14px;
     background-color: transparent;
     box-sizing: border-box;
   }
 
   [data-glass='true'] [data-slot='resizable-handle'],
   [data-glass='true'] [data-panel-resize-handle-id] {
-    width: 8px;
+    width: 10px;
     background-color: transparent;
     border: none;
   }
@@ -299,7 +315,7 @@ html.dark:root[data-glass='true'] {
     border-radius: 20px;
     border: 1px solid var(--glass-hairline);
     overflow: hidden;
-    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+    box-shadow: var(--glass-rim), 0 4px 18px -4px rgba(18, 12, 38, 0.10);
   }
 
   /* Center Canvas Workspace floating island */
@@ -309,7 +325,7 @@ html.dark:root[data-glass='true'] {
     border-radius: 20px;
     border: 1px solid var(--glass-hairline);
     overflow: hidden;
-    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+    box-shadow: var(--glass-rim), 0 4px 18px -4px rgba(18, 12, 38, 0.10);
   }
 
   [data-glass='true'] main:has([data-testid='webgpu-canvas']) > header {
@@ -336,9 +352,13 @@ html.dark:root[data-glass='true'] {
     opacity: 0 !important;
   }
 
-  /* Control Center capsule ToolBar */
-  [data-glass='true'] main aside {
+  /* Control Center capsule ToolBar (scoped strictly to editor workspace, never StartView) */
+  [data-glass='true'] main:not(:has(section[aria-labelledby='start-title'])) > div > aside:not([aria-label='Activity']) {
     border-radius: 9999px !important;
+  }
+
+  [data-glass='true'] main [class*='surface-panel'] > aside {
+    border-radius: 0 !important;
   }
 
   /* Right Sidebar (Inspector, Glossary, Agent) floating island */
@@ -348,20 +368,29 @@ html.dark:root[data-glass='true'] {
     border-radius: 20px;
     border: 1px solid var(--glass-hairline);
     overflow: hidden;
-    box-shadow: var(--glass-rim), 0 12px 32px -4px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);
+    box-shadow: var(--glass-rim), 0 4px 18px -4px rgba(18, 12, 38, 0.10);
   }
 
   /* Rounded cards, thumbnail containers, and smooth pill capsules */
   [data-glass='true'] aside article[draggable] {
     border-radius: 14px;
-    margin: 2px 4px;
+    margin-inline: 4px;
+    background-color: var(--glass-subpanel-bg);
+    border: 1px solid var(--glass-hairline);
+    box-shadow: none;
+  }
+
+  [data-glass='true'] aside article[draggable][data-active='true'] {
+    background-color: color-mix(in srgb, var(--primary) 11%, var(--glass-floating-bg));
+    border-color: color-mix(in srgb, var(--primary) 62%, transparent);
+    box-shadow: inset 0 1px 0 0 var(--glass-specular-top);
   }
 
   [data-glass='true'] aside article[draggable] [class*='surface-well'],
   [data-glass='true'] aside article[draggable] .rounded-lg:has(canvas, img) {
     border-radius: 12px;
     border: 1px solid var(--glass-hairline);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+    box-shadow: 0 2px 8px rgba(18, 12, 38, 0.10);
   }
 
   /* Chapter groups in PageRail */
@@ -394,28 +423,93 @@ html.dark:root[data-glass='true'] {
     border-radius: 10px;
   }
 
-  [data-glass='true'] aside [data-slot='tabs-trigger'][data-state='active'] {
+  [data-glass='true'] aside [data-slot='tabs-trigger']:is([data-active], [data-state='active']) {
     background-color: var(--glass-floating-bg);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20), var(--glass-rim);
+    box-shadow: 0 1px 4px rgb(18 12 38 / 0.12), inset 0 1px 0 0 var(--glass-specular-top);
   }
 
-  [data-glass='true'] #inspector section,
-  [data-glass='true'] #inspector .rounded-xl,
-  [data-glass='true'] aside .rounded-xl {
-    border-radius: 16px;
-    background-color: var(--glass-card-bg);
-    border: 1px solid var(--glass-hairline);
-    box-shadow: inset 0 1px 1px 0 var(--glass-specular-top), 0 2px 8px rgba(0, 0, 0, 0.08);
+  [data-glass='true'] #pages .border-b,
+  [data-glass='true'] #pages .border-t,
+  [data-glass='true'] #inspector .border-b,
+  [data-glass='true'] #inspector .border-t {
+    border-color: var(--glass-hairline);
   }
 
-  [data-glass='true'] #inspector input,
+  [data-glass='true'] #inspector section {
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+  }
+
+  [data-glass='true'] #inspector input:not([data-slot='number-field-input']):not([type='checkbox']):not([type='radio']),
   [data-glass='true'] #inspector select,
-  [data-glass='true'] #inspector [data-slot='input'],
+  [data-glass='true'] #inspector textarea:not(.border-0):not(#agent-message),
+  [data-glass='true'] #inspector [data-slot='input']:not(.border-0),
+  [data-glass='true'] #inspector [data-slot='textarea']:not(.border-0):not(#agent-message),
   [data-glass='true'] #inspector [data-slot='select-trigger'],
+  [data-glass='true'] #inspector [data-slot='number-field-group'],
+  [data-glass='true'] #inspector [data-testid='type-font-picker'],
+  [data-glass='true'] #inspector button[aria-haspopup='dialog']:not([data-testid='typography-presets-trigger']),
   [data-glass='true'] #inspector button[role='combobox'] {
     border-radius: 10px;
     background-color: var(--glass-input-bg);
     border: 1px solid var(--glass-hairline);
+    box-shadow: none;
+  }
+
+  [data-glass='true'] #inspector [data-slot='number-field-input'] {
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+  }
+
+  [data-glass='true'] #inspector [data-slot='number-field-decrement'],
+  [data-glass='true'] #inspector [data-slot='number-field-increment'],
+  [data-glass='true'] #inspector [data-slot='number-field-group'] > button {
+    border-color: var(--glass-hairline);
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] {
+    border-radius: 10px;
+    background-color: var(--glass-subpanel-bg);
+    border: 1px solid var(--glass-hairline);
+    padding: 2px;
+    gap: 2px;
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button {
+    border-radius: 7px;
+    border: 1px solid transparent;
+    color: var(--foreground);
+    opacity: 0.78;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button:hover:not(:disabled) {
+    background-color: var(--glass-input-bg);
+    opacity: 1;
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button:disabled {
+    opacity: 0.48;
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button[data-active='true'] {
+    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 48%, transparent);
+    color: var(--accent-foreground);
+    opacity: 1;
+  }
+
+  .dark[data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button[data-active='true'] {
+    background-color: rgb(240 123 137 / 0.24);
+    border-color: rgb(240 123 137 / 0.46);
+    color: #ffe4e8;
+  }
+
+  [data-glass='true'] #inspector .grid.grid-cols-3[class*='bg-background'] > button[data-active='true']:disabled {
+    opacity: 0.72;
   }
 
   /* Soft pill scrollbars */
@@ -449,12 +543,27 @@ html.dark:root[data-glass='true'] {
     border-radius: 16px !important;
   }
 
-  /* StartView project card elevation */
-  [data-glass='true'] main:has(section[aria-labelledby="start-title"]) section[aria-labelledby="start-title"] {
-    border-radius: 24px;
+  /* StartView project card elevation (single glass panel, no outer frame around page header) */
+  [data-glass='true'] main:has(section[aria-labelledby='start-title']) section[aria-labelledby='start-title'] {
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  [data-glass='true'] main:has(section[aria-labelledby='start-title']) [class*='surface-panel'] {
+    border-radius: 20px;
     border: 1px solid var(--glass-hairline-strong);
-    box-shadow: var(--glass-rim), 0 24px 48px -12px rgba(0, 0, 0, 0.40);
-    overflow: hidden;
+    background-color: var(--glass-card-bg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(190%) contrast(102%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%) contrast(102%);
+    box-shadow: var(--glass-rim), 0 20px 44px -12px rgba(18, 12, 38, 0.24);
+  }
+
+  [data-glass='true'] main:has(section[aria-labelledby='start-title']) [class*='surface-panel'] > aside {
+    border-radius: 0 !important;
+    background-color: var(--glass-subpanel-bg);
+    border-color: var(--glass-hairline);
   }
 
   /* Settings Page floating panels */

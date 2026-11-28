@@ -1,18 +1,32 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useColorSampling } from '@/components/controls/ColorSampling'
+import { ActivityCenter } from '@/components/editor/ActivityCenter'
+import {
+  AdjacentPagePreviewOverlay,
+  computeAdjacentPageFrames,
+  type AdjacentOverlapPreviewItem,
+  type AdjacentPageFrame,
+} from '@/components/editor/AdjacentPagePreviewOverlay'
 import { CanvasCommandBar } from '@/components/editor/CanvasCommandBar'
 import { CanvasOverlay } from '@/components/editor/CanvasOverlay'
 import { StatusBar } from '@/components/editor/StatusBar'
 import { ToolBar } from '@/components/editor/ToolBar'
 import { useCanvas } from '@/components/editor/useCanvas'
 import { call, reportError } from '@/lib/backend'
-import { expandLayerSelection } from '@/lib/document'
+import {
+  findAdjacentDropTarget,
+  mapFrameToAdjacentPage,
+  transferTextLayersToPage,
+  type AdjacentDropTarget,
+} from '@/lib/cross-page-transfer'
+import { expandLayerSelection, isTextLayer } from '@/lib/document'
 import {
   controlFrame,
+  cssFrame,
   draftFrame,
   hitTestLayers,
   pagePoint,
@@ -30,6 +44,7 @@ import {
   usePage,
   usePages,
 } from '@/lib/queries'
+import { detectImageMimeType, localProjectBackend } from '@/lib/sources'
 import {
   isBrushTool,
   maxBrushDiameter,
@@ -38,12 +53,41 @@ import {
   useKoharuStore,
   type CanvasTool,
 } from '@/lib/store'
-import { prefetchCanvasPages, workspaceColor, type CanvasColor } from '@koharu/bridge/canvas'
-import { commands, type Frame, type Point, type TransformFrame } from '@koharu/bridge/protocol'
+import {
+  prefetchCanvasPages,
+  previewCanvasOpacity,
+  showCanvasPage,
+  workspaceColor,
+  type CanvasColor,
+} from '@koharu/bridge/canvas'
+import {
+  commands,
+  type CanvasPagePreparation,
+  type EntityId,
+  type Frame,
+  type Page,
+  type Point,
+  type ProjectInfo,
+  type TransformFrame,
+  type Typography,
+} from '@koharu/bridge/protocol'
 import { Button } from '@koharu/ui/components/button'
 import { cn } from '@koharu/ui/lib/utils'
 
 const BRUSH_DIAMETER_STEP = 4
+
+const fallbackTypography: Typography = {
+  preferred_font: null,
+  font_weight: 400,
+  font_style: 'normal',
+  size: null,
+  auto_fit: true,
+  color: [0, 0, 0, 255],
+  stroke_color: [255, 255, 255, 255],
+  stroke_width: 0,
+  alignment: null,
+  writing_mode: null,
+}
 
 const canvasCursors = {
   select: undefined,
@@ -99,6 +143,15 @@ export function CanvasWorkspace() {
   const [draft, setDraft] = useState<Frame | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
+  const [adjacentDropTarget, setAdjacentDropTarget] = useState<'prev' | 'next' | null>(null)
+  const adjacentDropTargetRef = useRef<AdjacentDropTarget | null>(null)
+  const adjacentClickCandidate = useRef<{
+    pointer: number
+    startClient: Point
+    targetPageId: EntityId
+    pageSpaceYOffset: number
+    moved: boolean
+  } | null>(null)
   const colorSampling = useColorSampling()
 
   const page = usePage().data
@@ -113,19 +166,218 @@ export function CanvasWorkspace() {
   const tool = useKoharuStore((state) => state.tool)
   const brush = useKoharuStore((state) => state.brush)
   const selected = useKoharuStore((state) => state.selectedLayers)
+  const workspaceMode = useKoharuStore((state) => state.workspaceMode)
+  const adjacentPreview = useKoharuStore((state) => state.adjacentPreview)
+  const glassEnabled = useKoharuStore((state) => state.glassSettings.enabled)
+  const glassPasteboardTone = useKoharuStore((state) => state.glassSettings.pasteboardTone)
+  const compareOriginal = useKoharuStore((state) => state.compareOriginal)
+  const selectPages = useKoharuStore((state) => state.selectPages)
   const selectLayers = useKoharuStore((state) => state.selectLayers)
   const setTool = useKoharuStore((state) => state.setTool)
   const setBrush = useKoharuStore((state) => state.setBrush)
+  const setCompareOriginal = useKoharuStore((state) => state.setCompareOriginal)
   const requestCanvasFit = useKoharuStore((state) => state.requestCanvasFit)
+  const preserveCameraForPage = useRef<EntityId | null>(null)
+  const lastFitRequest = useRef(fitCanvasRequest)
   const canvasState = useCanvas(canvasElement, canvasRevision, canvasGeneration)
   const canvas = canvasState.canvas
   const pageId = page?.id
   const pageWidth = canvasSize[0] || page?.size.width
   const pageHeight = canvasSize[1] || page?.size.height
+  const localBackendActive = localProjectBackend.isActive()
+  const [localPageImageUrl, setLocalPageImageUrl] = useState<string | null>(null)
+  const localPageImageUrlRef = useRef<string | null>(null)
+  const lastPrefetchedRef = useRef<{
+    pageId: EntityId
+    generation: number
+    adjacent: EntityId
+  } | null>(null)
+
+  useEffect(() => {
+    if (!pageId || !localBackendActive || canvasState.hasFrame) {
+      const prevUrl = localPageImageUrlRef.current
+      localPageImageUrlRef.current = null
+      setLocalPageImageUrl(null)
+      if (prevUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(prevUrl)
+      }
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        const raw: unknown = await Promise.resolve(localProjectBackend.getPageImageBytes(pageId))
+        if (cancelled) return
+        let bytes: Uint8Array | null = null
+        let mimeType: string | null = null
+        if (raw instanceof Uint8Array) {
+          bytes = raw
+        } else if (
+          raw &&
+          typeof raw === 'object' &&
+          'bytes' in raw &&
+          (raw as { bytes?: unknown }).bytes instanceof Uint8Array
+        ) {
+          const entry = raw as { bytes: Uint8Array; mimeType?: string | null }
+          bytes = entry.bytes
+          mimeType = entry.mimeType ?? null
+        }
+        if (!bytes?.length) {
+          const fallback = localProjectBackend.getPageAsset(pageId)
+          if (fallback?.bytes?.length) {
+            bytes = fallback.bytes
+            mimeType = fallback.mimeType
+          }
+        }
+        if (cancelled) return
+        if (
+          !bytes?.length ||
+          typeof URL === 'undefined' ||
+          typeof URL.createObjectURL !== 'function'
+        ) {
+          const prevUrl = localPageImageUrlRef.current
+          localPageImageUrlRef.current = null
+          setLocalPageImageUrl(null)
+          if (prevUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(prevUrl)
+          }
+          return
+        }
+        const resolvedMime = mimeType ?? detectImageMimeType(bytes) ?? 'image/png'
+        const createdUrl = URL.createObjectURL(
+          new Blob([new Uint8Array(bytes)], { type: resolvedMime }),
+        )
+        const prevUrl = localPageImageUrlRef.current
+        localPageImageUrlRef.current = createdUrl
+        setLocalPageImageUrl(createdUrl)
+        if (prevUrl && prevUrl !== createdUrl && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(prevUrl)
+        }
+      } catch {
+        if (!cancelled) {
+          const prevUrl = localPageImageUrlRef.current
+          localPageImageUrlRef.current = null
+          setLocalPageImageUrl(null)
+          if (prevUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(prevUrl)
+          }
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [pageId, localBackendActive, canvasState.hasFrame, canvasRevision])
+
+  useEffect(() => {
+    return () => {
+      if (
+        localPageImageUrlRef.current &&
+        typeof URL !== 'undefined' &&
+        typeof URL.revokeObjectURL === 'function'
+      ) {
+        URL.revokeObjectURL(localPageImageUrlRef.current)
+      }
+      localPageImageUrlRef.current = null
+    }
+  }, [])
+
+  const effectiveCanvasReady = canvasState.status === 'ready' || Boolean(localPageImageUrl)
+  const localPageFrame = useMemo(
+    () =>
+      localPageImageUrl && page
+        ? cssFrame(
+            { x: 0, y: 0, width: page.size.width, height: page.size.height, angle_degrees: 0 },
+            camera,
+          )
+        : null,
+    [camera, localPageImageUrl, page],
+  )
+  const adjacentFrames = useMemo(
+    () => (page && pages ? computeAdjacentPageFrames(page, pages, adjacentPreview) : null),
+    [page, pages, adjacentPreview],
+  )
+  const adjacentOverlapPreviews = useMemo<AdjacentOverlapPreviewItem[]>(() => {
+    if (!page || !adjacentFrames || !adjacentDropTarget) return []
+    const targetFrame = adjacentDropTarget === 'prev' ? adjacentFrames.prev : adjacentFrames.next
+    if (!targetFrame) return []
+    const items: AdjacentOverlapPreviewItem[] = []
+    for (const [layerId, frame] of Object.entries(previews)) {
+      const layer = page.layers.find((candidate) => candidate.id === layerId)
+      if (!layer || !isTextLayer(layer)) continue
+      const text =
+        layer.content.translation?.text?.trim() || layer.content.source?.text?.trim() || ''
+      if (!text) continue
+      items.push({
+        id: layer.id,
+        text,
+        direction: adjacentDropTarget,
+        frame: mapFrameToAdjacentPage(frame, targetFrame, targetFrame.summary.size),
+      })
+    }
+    return items
+  }, [adjacentDropTarget, adjacentFrames, page, previews])
   const activeRaster =
     selected.length === 1
       ? page?.layers.find((layer) => layer.id === selected[0] && layer.type === 'raster')
       : undefined
+
+  const handleSwitchAdjacentPage = useCallback(
+    (targetPageId: EntityId, pageSpaceYOffset: number) => {
+      const currentCamera = useKoharuStore.getState().camera
+      const previousCamera = currentCamera
+      const matchedAdjacent =
+        adjacentFrames?.prev?.summary.id === targetPageId
+          ? adjacentFrames.prev
+          : adjacentFrames?.next?.summary.id === targetPageId
+            ? adjacentFrames.next
+            : null
+      const scale = matchedAdjacent && matchedAdjacent.scale > 0 ? matchedAdjacent.scale : 1
+      preserveCameraForPage.current = targetPageId
+      useKoharuStore.setState({
+        camera: {
+          zoom: currentCamera.zoom * scale,
+          translation: [
+            currentCamera.translation[0],
+            currentCamera.translation[1] + pageSpaceYOffset * currentCamera.zoom,
+          ],
+          fitted: false,
+        },
+      })
+      const previousProject = queryClient.getQueryData<ProjectInfo | null>(projectKey)
+      const previousPage = queryClient.getQueryData<Page | null>(pageKey)
+      const prepared = queryClient.getQueryData<CanvasPagePreparation>(
+        preparedPageKey(targetPageId),
+      )
+      const activated =
+        typeof showCanvasPage === 'function'
+          ? showCanvasPage(targetPageId, previousProject?.revision ?? null)
+          : false
+      if (activated && previousProject && prepared?.revision === previousProject.revision) {
+        queryClient.setQueryData(projectKey, { ...previousProject, active_page: targetPageId })
+        queryClient.setQueryData(pageKey, prepared.page)
+      }
+      selectPages([targetPageId])
+      selectLayers([])
+      void call(commands.selectPage, targetPageId)
+        .then((selection) => {
+          queryClient.setQueryData(projectKey, selection.project)
+          queryClient.setQueryData(pageKey, selection.page)
+        })
+        .catch(() => {
+          preserveCameraForPage.current = null
+          useKoharuStore.setState({ camera: previousCamera })
+          if (previousProject?.active_page) {
+            selectPages([previousProject.active_page])
+          }
+          if (queryClient.getQueryData<ProjectInfo | null>(projectKey)?.active_page === targetPageId) {
+            queryClient.setQueryData(projectKey, previousProject)
+            queryClient.setQueryData(pageKey, previousPage)
+          }
+        })
+    },
+    [adjacentFrames, selectLayers, selectPages],
+  )
 
   const enqueue = useCallback(<Result,>(operation: () => Promise<Result>): Promise<Result> => {
     const pending = commandQueue.current.then(operation)
@@ -181,11 +433,63 @@ export function CanvasWorkspace() {
 
   const finishTransform = useCallback(() => {
     if (!transformActive.current) return
-    transformUpdates.commit()
-    transformActive.current = false
+    const dropTarget = adjacentDropTargetRef.current
+    adjacentDropTargetRef.current = null
+    setAdjacentDropTarget(null)
+
     const revision = transformRevision.current
     const elements = transformFinal.current
     transformRevision.current = null
+
+    if (dropTarget && page) {
+      const items = elements.flatMap(({ element, frame }) => {
+        const layer = page.layers.find((candidate) => candidate.id === element)
+        if (!layer || !isTextLayer(layer)) return []
+        return [
+          {
+            layer,
+            targetFrame: mapFrameToAdjacentPage(frame, dropTarget.target, dropTarget.target.summary.size),
+          },
+        ]
+      })
+      if (items.length === elements.length && items.length > 0) {
+        transformUpdates.clear()
+        transformActive.current = false
+        canvas?.cancelTransform()
+        setPreviews({})
+        commitPending.current = true
+        const targetPageId = dropTarget.target.summary.id
+        const sourcePageId = page.id
+        void enqueue(() =>
+          transferTextLayersToPage({
+            sourcePageId,
+            targetPageId,
+            items,
+          }),
+        )
+          .then(() =>
+            refresh(
+              projectKey,
+              pagesKey,
+              pageKey,
+              preparedPageKey(sourcePageId),
+              preparedPageKey(targetPageId),
+            ),
+          )
+          .catch((error) => {
+            reportError(error)
+            return refresh(projectKey, pagesKey, pageKey)
+          })
+          .finally(() => {
+            commitPending.current = false
+            setPreviews({})
+          })
+        return
+      }
+    }
+
+    transformUpdates.commit()
+    transformActive.current = false
     try {
       canvas?.finishTransform()
     } catch (error) {
@@ -215,11 +519,14 @@ export function CanvasWorkspace() {
         commitPending.current = false
         setPreviews({})
       })
-  }, [canvas, enqueue, transformUpdates])
+  }, [canvas, enqueue, page, transformUpdates])
 
   const cancelGesture = useCallback(() => {
     const current = gesture.current
     gesture.current = null
+    adjacentClickCandidate.current = null
+    adjacentDropTargetRef.current = null
+    setAdjacentDropTarget(null)
     if (current?.kind === 'paint' || current?.kind === 'erase' || current?.kind === 'inpaint') {
       strokeUpdates.clear()
       canvas?.cancelStroke()
@@ -276,7 +583,7 @@ export function CanvasWorkspace() {
     const resize = new ResizeObserver(report)
     const theme = new MutationObserver(report)
     resize.observe(element)
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-glass'] })
     window.addEventListener('resize', report)
     window.visualViewport?.addEventListener('resize', report)
     return () => {
@@ -290,6 +597,10 @@ export function CanvasWorkspace() {
   useEffect(() => {
     canvas?.setView(camera.zoom, camera.translation)
   }, [canvas, camera])
+
+  useEffect(() => {
+    report()
+  }, [glassEnabled, glassPasteboardTone, report])
 
   useEffect(() => {
     if (
@@ -307,21 +618,71 @@ export function CanvasWorkspace() {
     const direction = previous !== null && index < previous ? -1 : 1
     const adjacent = pages[index + direction]?.id ?? pages[index - direction]?.id
     if (adjacent) {
+      const last = lastPrefetchedRef.current
+      if (
+        last &&
+        last.pageId === pageId &&
+        last.generation === canvasGeneration &&
+        last.adjacent === adjacent
+      ) {
+        return
+      }
+      lastPrefetchedRef.current = { pageId, generation: canvasGeneration, adjacent }
       void prefetchCanvasPages([adjacent])
         .then((prepared) => {
           for (const page of prepared) {
             queryClient.setQueryData(preparedPageKey(page.page.id), page)
           }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (
+            lastPrefetchedRef.current?.pageId === pageId &&
+            lastPrefetchedRef.current?.generation === canvasGeneration &&
+            lastPrefetchedRef.current?.adjacent === adjacent
+          ) {
+            lastPrefetchedRef.current = null
+          }
+        })
     }
   }, [canvasGeneration, canvasPage, canvasState.generation, canvasState.status, pageId, pages])
 
   useEffect(() => {
+    const requested = lastFitRequest.current !== fitCanvasRequest
+    lastFitRequest.current = fitCanvasRequest
+    if (!requested && preserveCameraForPage.current && pageId === preserveCameraForPage.current) {
+      return
+    }
+    if (requested || pageId !== preserveCameraForPage.current) {
+      preserveCameraForPage.current = null
+    }
     fitCanvas()
-  }, [fitCanvas, fitCanvasRequest])
+  }, [fitCanvas, fitCanvasRequest, pageId])
+
+  useEffect(() => {
+    if (!compareOriginal || !page || canvasState.status !== 'ready') return
+    for (const layer of page.layers) {
+      if (layer.type !== 'artwork') {
+        previewCanvasOpacity?.(layer.id, 0)
+      }
+    }
+    return () => {
+      for (const layer of page.layers) {
+        if (layer.type !== 'artwork') {
+          previewCanvasOpacity?.(layer.id, null)
+        }
+      }
+    }
+  }, [canvasState.status, compareOriginal, page])
 
   useEffect(() => cancelGesture, [cancelGesture, canvasGeneration, canvasRevision, page?.id, tool])
+
+  useEffect(() => {
+    if (workspaceMode !== 'canvas') {
+      spaceHeld.current = false
+      setCompareOriginal(false)
+      cancelGesture()
+    }
+  }, [cancelGesture, setCompareOriginal, workspaceMode])
 
   useEffect(() => {
     const editable = (target: EventTarget | null) =>
@@ -330,6 +691,7 @@ export function CanvasWorkspace() {
       (target instanceof HTMLElement && target.isContentEditable)
 
     const down = (event: KeyboardEvent) => {
+      if (useKoharuStore.getState().workspaceMode !== 'canvas') return
       if (event.key === 'Alt') {
         event.preventDefault()
         return
@@ -341,7 +703,38 @@ export function CanvasWorkspace() {
         event.preventDefault()
         return
       }
+      if (event.code === 'Backquote' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        if (!event.repeat) setCompareOriginal(true)
+        return
+      }
       const command = event.ctrlKey || event.metaKey
+      if (command && event.altKey && page) {
+        const lowerKey = event.key.toLowerCase()
+        if (lowerKey === 'c') {
+          const expanded = expandLayerSelection(page.layers, state.selectedLayers)
+          const firstText = page.layers.find((l) => isTextLayer(l) && expanded.includes(l.id))
+          if (firstText && isTextLayer(firstText)) {
+            event.preventDefault()
+            state.setCopiedTypography({ ...(firstText.typography ?? fallbackTypography) })
+            return
+          }
+        } else if (lowerKey === 'v' && state.copiedTypography) {
+          const expanded = expandLayerSelection(page.layers, state.selectedLayers)
+          const targetTextLayers = page.layers.filter((l) => isTextLayer(l) && expanded.includes(l.id))
+          if (targetTextLayers.length > 0) {
+            event.preventDefault()
+            const copied = state.copiedTypography
+            void call(
+              commands.setTypography,
+              targetTextLayers.map((l) => ({ layer: l.id, typography: { ...copied } })),
+            )
+              .then(() => refresh(projectKey, pagesKey, pageKey))
+              .catch(() => undefined)
+            return
+          }
+        }
+      }
       if (command && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         void call(event.shiftKey ? commands.redo : commands.undo)
@@ -360,7 +753,10 @@ export function CanvasWorkspace() {
       ) {
         event.preventDefault()
         void call(commands.deleteLayers, state.selectedLayers)
-          .then(() => refresh(projectKey, pagesKey, pageKey))
+          .then(() => {
+            selectLayers([])
+            return refresh(projectKey, pagesKey, pageKey)
+          })
           .catch(() => undefined)
         return
       }
@@ -375,17 +771,21 @@ export function CanvasWorkspace() {
         return
       }
       const next = (
-        ['select', 'text', 'draw', 'eraser', 'color_picker', 'remove', 'pan'] as const
+        ['select', 'text', 'detect_text', 'draw', 'eraser', 'color_picker', 'remove', 'pan'] as const
       ).find((action) => state.shortcuts[action] === event.key.toLowerCase())
       if (next) setTool(next)
     }
 
     const up = (event: KeyboardEvent) => {
+      if (useKoharuStore.getState().workspaceMode !== 'canvas') return
       if (event.key === 'Alt') event.preventDefault()
       if (event.code === 'Space') spaceHeld.current = false
+      if (event.code === 'Backquote') setCompareOriginal(false)
     }
     const blur = () => {
+      if (useKoharuStore.getState().workspaceMode !== 'canvas') return
       spaceHeld.current = false
+      setCompareOriginal(false)
       cancelGesture()
     }
 
@@ -397,7 +797,15 @@ export function CanvasWorkspace() {
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', blur)
     }
-  }, [cancelGesture, colorSampling, page, requestCanvasFit, selectLayers, setTool])
+  }, [
+    cancelGesture,
+    colorSampling,
+    page,
+    requestCanvasFit,
+    selectLayers,
+    setCompareOriginal,
+    setTool,
+  ])
 
   const clientPagePoint = (clientX: number, clientY: number) =>
     pagePoint(
@@ -424,6 +832,16 @@ export function CanvasWorkspace() {
     const current = gesture.current
     const sample = samples.at(-1)
     if (!page || !sample) return
+    const clickCandidate = adjacentClickCandidate.current
+    if (clickCandidate && clickCandidate.pointer === pointer && !clickCandidate.moved) {
+      const distance = Math.hypot(
+        sample.clientX - clickCandidate.startClient.x,
+        sample.clientY - clickCandidate.startClient.y,
+      )
+      if (distance >= 5) {
+        clickCandidate.moved = true
+      }
+    }
     const physical = clientPhysicalPoint(sample.clientX, sample.clientY)
     setCursor(physical)
     if (!current || current.pointer !== pointer) {
@@ -451,6 +869,8 @@ export function CanvasWorkspace() {
         bounds.width * dpr,
         bounds.height * dpr,
         dpr,
+        adjacentFrames?.extraTopAllowance ?? 0,
+        adjacentFrames?.extraBottomAllowance ?? 0,
       )
       useKoharuStore.setState({ camera: { zoom: camera.zoom, translation, fitted: false } })
       return
@@ -459,12 +879,24 @@ export function CanvasWorkspace() {
     const points = samples.map((value) => clientPagePoint(value.clientX, value.clientY))
     const point = points.at(-1)!
     if (current.kind === 'move') {
-      updateTransform(
-        translateFrames(current.originals, {
-          x: point.x - current.start.x,
-          y: point.y - current.start.y,
-        }),
-      )
+      const nextFrames = translateFrames(current.originals, {
+        x: point.x - current.start.x,
+        y: point.y - current.start.y,
+      })
+      updateTransform(nextFrames)
+      const allText =
+        nextFrames.length > 0 &&
+        nextFrames.every(({ element }) => {
+          const candidate = page.layers.find((item) => item.id === element)
+          return Boolean(candidate && isTextLayer(candidate))
+        })
+      const nextDrop =
+        adjacentPreview.enabled && adjacentFrames && allText
+          ? findAdjacentDropTarget(nextFrames, adjacentFrames)
+          : null
+      adjacentDropTargetRef.current = nextDrop
+      const nextDir = nextDrop?.direction ?? null
+      setAdjacentDropTarget((prev) => (prev === nextDir ? prev : nextDir))
     } else if (current.kind === 'text' || current.kind === 'detect_text') {
       current.frame = draftFrame(current.start, point)
       setDraft(current.frame)
@@ -540,7 +972,7 @@ export function CanvasWorkspace() {
               })
             : enqueue(() =>
                 call(commands.commitInpaint, current.revision, current.points, current.diameter),
-              )
+              ).then(() => refresh(projectKey, pagesKey, pageKey))
       commitPending.current = true
       void operation
         .catch(() => canvas?.cancelStroke())
@@ -558,16 +990,33 @@ export function CanvasWorkspace() {
       <CanvasCommandBar />
       <div className='relative flex min-h-0 min-w-0 flex-1'>
         <ToolBar />
+        <ActivityCenter />
         <div
           ref={surface}
           tabIndex={0}
           aria-label={t('canvas.surface')}
-          aria-busy={page ? canvasState.status !== 'ready' : undefined}
+          aria-busy={page ? !effectiveCanvasReady : undefined}
           className='relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden bg-[var(--surface-canvas)] outline-none'
           style={{
-            cursor: page && canvasState.status === 'ready' ? canvasCursors[tool] : undefined,
+            cursor: page && effectiveCanvasReady ? canvasCursors[tool] : undefined,
           }}
           onContextMenu={(event) => event.preventDefault()}
+          onDoubleClick={(event) => {
+            if (!adjacentPreview.enabled || !page || !adjacentFrames || (tool !== 'select' && tool !== 'pan')) return
+            if (event.target instanceof Element && event.target.closest('[data-canvas-control]'))
+              return
+            const point = clientPagePoint(event.clientX, event.clientY)
+            const containsPoint = (f: { x: number; y: number; width: number; height: number }) =>
+              point.x >= f.x &&
+              point.x <= f.x + f.width &&
+              point.y >= f.y &&
+              point.y <= f.y + f.height
+            if (adjacentFrames.prev && containsPoint(adjacentFrames.prev.frame)) {
+              handleSwitchAdjacentPage(adjacentFrames.prev.summary.id, adjacentFrames.prev.frame.y)
+            } else if (adjacentFrames.next && containsPoint(adjacentFrames.next.frame)) {
+              handleSwitchAdjacentPage(adjacentFrames.next.summary.id, adjacentFrames.next.frame.y)
+            }
+          }}
           onPointerDown={(event) => {
             if (
               !page ||
@@ -598,6 +1047,18 @@ export function CanvasWorkspace() {
               const additive = event.shiftKey || event.ctrlKey || event.metaKey
               if (!target) {
                 if (!additive) selectLayers([])
+                if (!additive && event.button === 0 && adjacentPreview.enabled && adjacentFrames) {
+                  const matched = findAdjacentFrameAtPoint(adjacentFrames, point)
+                  if (matched) {
+                    adjacentClickCandidate.current = {
+                      pointer: event.pointerId,
+                      startClient: { x: event.clientX, y: event.clientY },
+                      targetPageId: matched.summary.id,
+                      pageSpaceYOffset: matched.frame.y,
+                      moved: false,
+                    }
+                  }
+                }
                 return
               }
               const next = additive
@@ -714,6 +1175,20 @@ export function CanvasWorkspace() {
           }}
           onPointerUp={(event) => {
             moveGesture(event.pointerId, [event.nativeEvent])
+            const clickCandidate = adjacentClickCandidate.current
+            if (clickCandidate && clickCandidate.pointer === event.pointerId) {
+              adjacentClickCandidate.current = null
+              const distance = Math.hypot(
+                event.clientX - clickCandidate.startClient.x,
+                event.clientY - clickCandidate.startClient.y,
+              )
+              if (!clickCandidate.moved && distance < 5 && !gesture.current) {
+                handleSwitchAdjacentPage(
+                  clickCandidate.targetPageId,
+                  clickCandidate.pageSpaceYOffset,
+                )
+              }
+            }
             finishGesture()
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId)
@@ -776,20 +1251,60 @@ export function CanvasWorkspace() {
               bounds.width * dpr,
               bounds.height * dpr,
               dpr,
+              adjacentFrames?.extraTopAllowance ?? 0,
+              adjacentFrames?.extraBottomAllowance ?? 0,
             )
             useKoharuStore.setState({ camera: { zoom, translation, fitted: false } })
           }}
         >
+          {page && localPageImageUrl && localPageFrame && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              data-testid='local-page-image'
+              src={localPageImageUrl}
+              alt={page.label}
+              draggable={false}
+              className='pointer-events-none absolute block select-none'
+              style={{
+                left: localPageFrame.left,
+                top: localPageFrame.top,
+                width: localPageFrame.width,
+                height: localPageFrame.height,
+              }}
+            />
+          )}
           <canvas
             ref={setCanvasElement}
             data-testid='webgpu-canvas'
             aria-hidden
             className={cn(
               'pointer-events-none absolute inset-0 block size-full',
-              page ? 'opacity-100' : 'opacity-0',
+              page && !localPageImageUrl ? 'opacity-100' : 'opacity-0',
             )}
           />
-          {page && canvasState.status === 'ready' && (
+          {glassEnabled && (
+            <div
+              data-testid='canvas-glass-vignette'
+              aria-hidden='true'
+              className='pointer-events-none absolute inset-0 z-[5]'
+              style={{
+                boxShadow:
+                  'inset 0 1px 0 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.04)',
+              }}
+            />
+          )}
+          {page && pages && workspaceMode === 'canvas' && adjacentPreview.enabled && (
+            <AdjacentPagePreviewOverlay
+              page={page}
+              pages={pages}
+              camera={camera}
+              settings={adjacentPreview}
+              dropTargetDirection={adjacentDropTarget}
+              overlapPreviews={adjacentOverlapPreviews}
+              onSwitchPage={handleSwitchAdjacentPage}
+            />
+          )}
+          {page && effectiveCanvasReady && (
             <CanvasOverlay
               page={page}
               camera={camera}
@@ -806,7 +1321,15 @@ export function CanvasWorkspace() {
               onTransformEnd={finishTransform}
             />
           )}
-          {page && canvasState.status === 'error' && (
+          {page && compareOriginal && canvasState.status === 'ready' && (
+            <div
+              data-testid='compare-original-badge'
+              className='pointer-events-none absolute top-3 left-3 z-20 rounded-full border border-border/80 bg-popover/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-sm'
+            >
+              {t('canvas.viewingOriginal', 'Viewing Original (Raw)')}
+            </div>
+          )}
+          {page && canvasState.status === 'error' && !localPageImageUrl && (
             <div
               role='alert'
               className={
@@ -850,6 +1373,21 @@ export function CanvasWorkspace() {
       <StatusBar onZoomChange={setZoom} />
     </main>
   )
+}
+
+function findAdjacentFrameAtPoint(
+  adjacent: { prev: AdjacentPageFrame | null; next: AdjacentPageFrame | null },
+  point: Point,
+): AdjacentPageFrame | null {
+  const contains = (frame: Frame) =>
+    point.x >= frame.x &&
+    point.x <= frame.x + frame.width &&
+    point.y >= frame.y &&
+    point.y <= frame.y + frame.height
+
+  if (adjacent.prev && contains(adjacent.prev.frame)) return adjacent.prev
+  if (adjacent.next && contains(adjacent.next.frame)) return adjacent.next
+  return null
 }
 
 function hexToRgba(hex: string): [number, number, number, number] {
@@ -908,12 +1446,14 @@ function clampCameraTranslation(
   viewportWidth: number,
   viewportHeight: number,
   dpr: number,
+  extraTopAllowance = 0,
+  extraBottomAllowance = 0,
 ): [number, number] {
   const minOverlap = 100 * dpr
   const minX = minOverlap - pageWidth * zoom
-  const minY = minOverlap - pageHeight * zoom
+  const minY = minOverlap - (pageHeight + extraBottomAllowance) * zoom
   const maxX = viewportWidth - minOverlap
-  const maxY = viewportHeight - minOverlap
+  const maxY = viewportHeight - minOverlap + extraTopAllowance * zoom
 
   const x =
     minX <= maxX ? clamp(translation[0], minX, maxX) : (viewportWidth - pageWidth * zoom) * 0.5

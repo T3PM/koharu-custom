@@ -1,7 +1,7 @@
 'use client'
 
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { FilePlus2, FolderOpen, LoaderCircle, Settings } from 'lucide-react'
+import { FilePlus2, FolderOpen, Globe, LoaderCircle, Settings } from 'lucide-react'
 import Image from 'next/image'
 import { useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -50,6 +50,7 @@ export function TitleBar() {
   const selectedLayers = useKoharuStore((state) => state.selectedLayers)
   const selectLayers = useKoharuStore((state) => state.selectLayers)
   const setSettingsOpen = useKoharuStore((state) => state.setSettingsOpen)
+  const setAddSourceOpen = useKoharuStore((state) => state.setAddSourceOpen)
   const requestCanvasFit = useKoharuStore((state) => state.requestCanvasFit)
   const { importPages, importing } = useImportPages()
   const { run: exportProject, busy: exporting } = useCommand(
@@ -88,6 +89,11 @@ export function TitleBar() {
           <MenubarMenu>
             <MenubarTrigger>{t('menu.file')}</MenubarTrigger>
             <MenubarContent>
+              <MenubarItem onClick={() => setAddSourceOpen(true)}>
+                <Globe />
+                {t('menu.addSource', 'Add Source…')}
+              </MenubarItem>
+              <MenubarSeparator />
               <MenubarSub>
                 <MenubarSubTrigger
                   disabled={!project || importing}
@@ -181,7 +187,10 @@ export function TitleBar() {
                 variant='destructive'
                 onClick={() =>
                   void call(commands.deleteLayers, selectedLayers)
-                    .then(() => refresh(projectKey, pagesKey, pageKey))
+                    .then(() => {
+                      selectLayers([])
+                      return refresh(projectKey, pagesKey, pageKey)
+                    })
                     .catch(() => undefined)
                 }
               >

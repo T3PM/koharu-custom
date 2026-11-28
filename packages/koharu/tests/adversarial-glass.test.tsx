@@ -679,7 +679,7 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         '--glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.15), inset 0 0 0 1px rgba(255, 255, 255, 0.35);',
       )
       expect(lightBlock).toContain(
-        '--shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);',
+        '--shadow-toolrail: 0 6px 20px -4px rgba(18, 12, 38, 0.14), 0 2px 6px rgba(18, 12, 38, 0.08);',
       )
 
       const darkMatch = cssContent.match(/html\.dark:root\[data-glass=['"]true['"]\]\s*\{([^}]*)\}/s)
@@ -703,7 +703,7 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
         '--glass-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.14);',
       )
       expect(darkBlock).toContain(
-        '--shadow-toolrail: 0 16px 36px -6px rgba(0, 0, 0, 0.28), 0 4px 12px 0 rgba(0, 0, 0, 0.12);',
+        '--shadow-toolrail: 0 6px 20px -4px rgba(18, 12, 38, 0.14), 0 2px 6px rgba(18, 12, 38, 0.08);',
       )
     })
 
@@ -829,8 +829,8 @@ describe('Empirical Challenger: Glass State, Persistence & DOM Sync Stress Suite
       const patchScript = fs.readFileSync(patchScriptPath, 'utf8')
 
       for (const source of [cssContent, patchScript]) {
-        expect(source).toContain('margin: 8px 12px 4px 12px')
-        expect(source).toContain('padding: 6px 12px 12px 12px')
+        expect(source).toContain('margin: 10px 14px 6px 14px')
+        expect(source).toContain('padding: 6px 14px 14px 14px')
         expect(source).toContain('border-radius: 20px')
         expect(source).toContain('border-radius: 9999px')
         expect(source).toContain('::-webkit-scrollbar-thumb')

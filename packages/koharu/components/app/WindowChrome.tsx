@@ -29,26 +29,46 @@ export function useMacOS() {
   return macOS
 }
 
+function tryCurrentWindow(): ReturnType<typeof getCurrentWindow> | null {
+  try {
+    return getCurrentWindow()
+  } catch {
+    return null
+  }
+}
+
 export function WindowControls() {
   const { t } = useTranslation()
   const [maximized, setMaximized] = useState(false)
+  const [available, setAvailable] = useState(() => Boolean(tryCurrentWindow()))
 
   useEffect(() => {
-    const window = getCurrentWindow()
+    const window = tryCurrentWindow()
+    if (!window) {
+      setAvailable(false)
+      return
+    }
+    setAvailable(true)
     let disposed = false
     let unlisten: (() => void) | undefined
     const synchronize = () => {
-      void window.isMaximized().then((value) => {
-        if (!disposed) setMaximized(value)
-      })
+      void window
+        .isMaximized()
+        .then((value) => {
+          if (!disposed) setMaximized(value)
+        })
+        .catch(() => undefined)
     }
     synchronize()
     queueMicrotask(() => {
       if (disposed) return
-      void window.onResized(synchronize).then((stop) => {
-        if (disposed) void Promise.resolve(stop()).catch(() => undefined)
-        else unlisten = stop
-      })
+      void window
+        .onResized(synchronize)
+        .then((stop) => {
+          if (disposed) void Promise.resolve(stop()).catch(() => undefined)
+          else unlisten = stop
+        })
+        .catch(() => undefined)
     })
     return () => {
       disposed = true
@@ -56,8 +76,11 @@ export function WindowControls() {
     }
   }, [])
 
+  if (!available) return null
+
   const toggleMaximize = async () => {
-    const window = getCurrentWindow()
+    const window = tryCurrentWindow()
+    if (!window) return
     await window.toggleMaximize()
     setMaximized(await window.isMaximized())
   }
@@ -68,20 +91,20 @@ export function WindowControls() {
       <div className='flex h-full shrink-0'>
         <WindowButton
           label={t('window.minimize')}
-          onClick={() => void getCurrentWindow().minimize()}
+          onClick={() => void tryCurrentWindow()?.minimize().catch(() => undefined)}
         >
           <Minus />
         </WindowButton>
         <WindowButton
           label={t(maximized ? 'window.restore' : 'window.maximize')}
-          onClick={() => void toggleMaximize()}
+          onClick={() => void toggleMaximize().catch(() => undefined)}
         >
           {maximized ? <Copy /> : <Square />}
         </WindowButton>
         <WindowButton
           label={t('window.close')}
           className='hover:text-destructive-foreground hover:bg-destructive'
-          onClick={() => void getCurrentWindow().close()}
+          onClick={() => void tryCurrentWindow()?.close().catch(() => undefined)}
         >
           <X />
         </WindowButton>
@@ -97,8 +120,8 @@ function WindowResizeHandles() {
       if (event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
-      void getCurrentWindow()
-        .startResizeDragging(direction)
+      void tryCurrentWindow()
+        ?.startResizeDragging(direction)
         .catch(() => undefined)
     }
 

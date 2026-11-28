@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render as testingRender, screen } from '@testing-library/react'
+import { render as testingRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -367,6 +367,8 @@ describe('Tier 4: Real-World Manga Application Scenarios', () => {
 
   describe('Scenario 3: Rapid Concurrent User Edits & Queue Conflict Recovery', () => {
     it('handles consecutive edits without unmounting or crashing', async () => {
+      vi.spyOn(commands, 'getProject').mockResolvedValue(projectFixture)
+      vi.spyOn(commands, 'getPage').mockResolvedValue(pageDetailFixture)
       queryClient.setQueryData(projectKey, projectFixture)
       queryClient.setQueryData(pageKey, pageDetailFixture)
       queryClient.setQueryData(fontsKey, sampleFontFamilies)
@@ -399,9 +401,15 @@ describe('Tier 4: Real-World Manga Application Scenarios', () => {
       await userEvent.click(firstTrigger)
       const whisperOption = await screen.findByText('Whisper')
       await userEvent.click(whisperOption)
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="select-content"][data-open]')).toBeNull(),
+      )
 
       const secondTrigger = screen.getAllByText('Thought / Cloud')[0]!
       await userEvent.click(secondTrigger)
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="select-content"][data-open]')).not.toBeNull(),
+      )
       const narrationOption = await screen.findByText('Narration Box')
       await userEvent.click(narrationOption)
 
